@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useLayoutEffect } from 'react';
 
 export interface AppTheme {
   id: string;
@@ -207,17 +207,26 @@ export const DEFAULT_PRESET_PALETTE = [
   '#6C7B8A', '#38BDF8', '#FFFFFF'
 ];
 
+const parseHexRgb = (hex: string): [number, number, number] | null => {
+  if (!hex || typeof hex !== 'string') return null;
+  const cleaned = hex.trim().replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(cleaned)) return null;
+  const full = cleaned.length === 3 ? cleaned.split('').map(c => c + c).join('') : cleaned;
+  const num = parseInt(full, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+};
+
 export const hexToRgba = (hex: string, alpha: number): string => {
-  if (!hex || !hex.startsWith('#')) return `rgba(74, 153, 233, ${alpha})`;
-  let c = hex.substring(1);
-  if (c.length === 3) {
-    c = c.split('').map(x => x + x).join('');
-  }
-  const num = parseInt(c, 16);
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return `rgba(74, 153, 233, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+};
+
+export const getContrastTextColor = (hex: string): '#000000' | '#FFFFFF' => {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return '#FFFFFF';
+  const luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  return luminance > 0.68 ? '#000000' : '#FFFFFF';
 };
 
 export const generateRandomVibrantHex = (): string => {
@@ -231,6 +240,7 @@ export const generateRandomVibrantHex = (): string => {
 
 interface ThemeContextType {
   isDark: boolean;
+  setMode: (mode: 'dark' | 'light') => void;
   toggleTheme: () => void;
   activeThemeId: string;
   themes: AppTheme[];
@@ -239,6 +249,7 @@ interface ThemeContextType {
   activePackId: string;
   colorPacks: ColorPack[];
   setColorPack: (packId: string) => void;
+  applyLookPreset: (mode: 'dark' | 'light', themeId: string, packId: string) => void;
   pageColors: PageColors;
   setPageColor: (pageKey: keyof PageColors, colorHex: string) => void;
   presetPalette: string[];
@@ -285,7 +296,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     localStorage.setItem('theme', isDark ? 'dark' : 'light');
     if (isDark) {
       document.body.classList.remove('light-theme');
@@ -316,33 +327,35 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       root.style.setProperty('--text-secondary', '#EBEBF5');
       root.style.setProperty('--text-muted', '#8E8E93');
       root.style.setProperty('--border-glass', 'rgba(255, 255, 255, 0.08)');
+      root.style.setProperty('--border-matte', 'rgba(255, 255, 255, 0.08)');
       root.style.setProperty('--border-subtle', 'rgba(255, 255, 255, 0.04)');
       root.style.setProperty('--pill-bg', 'rgba(255, 255, 255, 0.06)');
       root.style.setProperty('--pill-hover', 'rgba(255, 255, 255, 0.12)');
+      root.style.setProperty('--bg-well', 'rgba(255, 255, 255, 0.05)');
     } else {
       root.style.setProperty('--text-primary', '#000000');
       root.style.setProperty('--text-secondary', '#3C3C43');
       root.style.setProperty('--text-muted', '#6C6C70');
       root.style.setProperty('--border-glass', 'rgba(0, 0, 0, 0.08)');
+      root.style.setProperty('--border-matte', 'rgba(0, 0, 0, 0.08)');
       root.style.setProperty('--border-subtle', 'rgba(0, 0, 0, 0.04)');
       root.style.setProperty('--pill-bg', 'rgba(0, 0, 0, 0.04)');
       root.style.setProperty('--pill-hover', 'rgba(0, 0, 0, 0.08)');
+      root.style.setProperty('--bg-well', 'rgba(0, 0, 0, 0.04)');
     }
 
     root.style.setProperty('--accent', pack.accent);
+    root.style.setProperty('--accent-soft', hexToRgba(pack.accent, 0.15));
     root.style.setProperty('--accent-expenses', pageColors.EXPENSES || pack.expensesColor);
     root.style.setProperty('--accent-saving', pageColors.SAVING || pack.savingColor);
   }, [isDark, activeThemeId, activePackId, pageColors]);
 
+  const setMode = (mode: 'dark' | 'light') => setIsDark(mode === 'dark');
   const toggleTheme = () => setIsDark(prev => !prev);
 
   const setTheme = (themeId: string) => {
     setActiveThemeId(themeId);
     localStorage.setItem('active_theme_id', themeId);
-    const theme = APP_THEMES.find(t => t.id === themeId);
-    if (theme) {
-      setPageColor('EXPENSES', theme.accent);
-    }
   };
 
   const setHolidayTheme = setTheme;
@@ -390,15 +403,35 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const resetDefaultColors = () => {
-    setTheme('DEFAULT');
-    setColorPack('SKY');
+    setActiveThemeId('DEFAULT');
+    localStorage.setItem('active_theme_id', 'DEFAULT');
+    setActivePackId('SKY');
+    localStorage.setItem('theme_pack_id', 'SKY');
+    setPageColors(DEFAULT_PAGE_COLORS);
+    localStorage.setItem('page_theme_colors', JSON.stringify(DEFAULT_PAGE_COLORS));
     setPresetPalette(DEFAULT_PRESET_PALETTE);
     localStorage.removeItem('custom_preset_palette');
+  };
+
+  const applyLookPreset = (mode: 'dark' | 'light', themeId: string, packId: string) => {
+    setIsDark(mode === 'dark');
+    setActiveThemeId(themeId);
+    localStorage.setItem('active_theme_id', themeId);
+    const pack = COLOR_PACKS.find(p => p.id === packId) || COLOR_PACKS[0];
+    setActivePackId(pack.id);
+    localStorage.setItem('theme_pack_id', pack.id);
+    const updatedColors: PageColors = {
+      EXPENSES: pack.expensesColor,
+      SAVING: pack.savingColor,
+    };
+    setPageColors(updatedColors);
+    localStorage.setItem('page_theme_colors', JSON.stringify(updatedColors));
   };
 
   return (
     <ThemeContext.Provider value={{
       isDark,
+      setMode,
       toggleTheme,
       activeThemeId,
       themes: APP_THEMES,
@@ -407,6 +440,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       activePackId,
       colorPacks: COLOR_PACKS,
       setColorPack,
+      applyLookPreset,
       pageColors,
       setPageColor,
       presetPalette,

@@ -30,3 +30,7 @@
 5. **Timezone Directive — Cambodia (ICT / UTC+7)**:
    - Always remember that the user and primary application environment operates in **Cambodia Timezone (Asia/Phnom_Penh, ICT, UTC+7)**.
    - All date/time calculations, calendar ICS exports, notifications, and reminders must explicitly align with UTC+7 Cambodia Timezone.
+
+6. **Gemini Collaboration Directive**:
+   - Always actively collaborate with and consult Gemini on architectural decisions, UX/UI refinement, and feature implementations.
+   - Keep Gemini in the loop on project milestones, code reviews, and roadmap planning to maintain alignment with the design system.

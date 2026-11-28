@@ -1,246 +1,379 @@
 import React, { useState } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
-import { formatCurrency, getTodayDateString, KHR_PER_USD } from '../services/storageService';
-import { getDateDetails, getCambodiaHolidaysForYear } from '../services/khmerCalendarService';
+import { useReminders } from '../context/ReminderContext';
+import { formatCurrency, getTodayDateString } from '../services/storageService';
+import { getDateDetails, getCambodiaHolidaysForYear, WORLD_CELEBRATION_DAYS, EXACT_BUDDHA_DAYS, DateDetails } from '../services/khmerCalendarService';
 import { CategoryIconRenderer } from '../components/CategoryIconRenderer';
-import { BuddhaIcon, BenOfferingIcon, CambodiaFlagBadge } from '../components/CalendarCustomIcons';
+import { BuddhaIcon, BenOfferingIcon, KhmerHolidayIcon, WorldHolidayIcon, FullMoonIcon } from '../components/CalendarCustomIcons';
 import {
-  Calendar,
   ChevronDown,
   ChevronUp,
   ChevronLeft,
   ChevronRight,
   Plus,
-  Trash2,
-  PiggyBank,
+  CheckCircle2,
+  Circle,
+  Calendar as CalendarIcon,
 } from 'lucide-react';
-
-type CalendarViewMode = 'MONTH' | 'YEAR';
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
 const SHORT_MONTH_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
 ];
 
-export const CalendarScreen: React.FC = () => {
+interface CalendarScreenProps {
+  onQuickLog?: (dateStr: string) => void;
+}
+
+export const CalendarScreen: React.FC<CalendarScreenProps> = ({ onQuickLog }) => {
   const {
     expenses,
     currency,
+    monthlyBudget,
+    budgetPeriod,
     setSelectedExpenseForEdit,
-    deleteExpense,
     setIsAddExpenseOpen,
-    setSelectedDate,
   } = useExpenses();
 
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('MONTH');
-  const [viewDate, setViewDate] = useState<Date>(new Date());
-  const [selectedDay, setSelectedDay] = useState<string>(getTodayDateString());
-  const [isHolidaysOpen, setIsHolidaysOpen] = useState(false);
+  const { reminders, toggleReminder } = useReminders();
 
-  const year = viewDate.getFullYear();
-  const month = viewDate.getMonth();
+  const todayStr = getTodayDateString();
+  const [todayY, todayM] = todayStr.split('-').map(Number);
 
-  const firstDayOfWeek = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const [viewYear, setViewYear] = useState<number>(todayY);
+  const [viewMonth, setViewMonth] = useState<number>(todayM - 1); // 0-indexed
+  const [selectedDay, setSelectedDay] = useState<string>(todayStr);
+  const [isHolidaysOpen, setIsHolidaysOpen] = useState<boolean>(false);
 
+  const firstDayOfWeek = new Date(viewYear, viewMonth, 1).getDay();
+  const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate();
   const emptyLeadingCells = Array.from({ length: firstDayOfWeek });
 
-  const days: any[] = [];
+  // Daily allowance threshold for dot coloring (#F3A85B under vs #EC668C over)
+  const currentBudget = monthlyBudget || (budgetPeriod === 'DAILY' ? 35 : budgetPeriod === 'WEEKLY' ? 250 : 1000);
+  const dailyAllowanceThreshold = currentBudget / daysInMonth;
+
+interface CalendarDayCell {
+  dateStr: string;
+  dayNum: number;
+  dayExpSum: number;
+  hasExpenses: boolean;
+  isOverAllowance: boolean;
+  hasTasks: boolean;
+  hasPendingTasks: boolean;
+  dateDetails: DateDetails;
+}
+
+  const days: CalendarDayCell[] = [];
   for (let d = 1; d <= daysInMonth; d++) {
-    const monthStr = (month + 1).toString().padStart(2, '0');
+    const monthStr = (viewMonth + 1).toString().padStart(2, '0');
     const dayStr = d.toString().padStart(2, '0');
-    const dateStr = `${year}-${monthStr}-${dayStr}`;
+    const dateStr = `${viewYear}-${monthStr}-${dayStr}`;
 
-    const dateDetails = getDateDetails(dateStr);
     const dayItems = expenses.filter(e => e.date === dateStr);
-
     const dayExpSum = dayItems
       .filter(e => e.type === 'EXPENSE' || (!e.type && !e.categoryId?.startsWith('cat-saving') && e.categoryId !== 'cat-income'))
       .reduce((sum, e) => sum + e.amount, 0);
 
-    const daySavSum = dayItems
-      .filter(e => e.type === 'SAVING' || e.categoryId?.startsWith('cat-saving'))
-      .reduce((sum, e) => sum + e.amount, 0);
-
-    const netDailyBalance = daySavSum - dayExpSum;
+    const dayTasks = reminders.filter(r => (r.alertDate || r.dueDate) === dateStr);
+    const pendingTasks = dayTasks.filter(r => !r.completed).length;
 
     days.push({
       dateStr,
       dayNum: d,
       dayExpSum,
-      daySavSum,
-      netDailyBalance,
-      count: dayItems.length,
-      dateDetails,
-      dayItems,
+      hasExpenses: dayExpSum > 0,
+      isOverAllowance: dayExpSum > dailyAllowanceThreshold,
+      hasTasks: dayTasks.length > 0,
+      hasPendingTasks: pendingTasks > 0,
+      dateDetails: getDateDetails(dateStr),
     });
   }
 
-  const selectedDateDetails = getDateDetails(selectedDay);
+  const prevMonth = () => {
+    if (viewMonth === 0) {
+      setViewYear(y => y - 1);
+      setViewMonth(11);
+    } else {
+      setViewMonth(m => m - 1);
+    }
+  };
 
-  const yearMonths = SHORT_MONTH_NAMES.map((name, idx) => {
-    const monthPrefix = `${year}-${(idx + 1).toString().padStart(2, '0')}`;
-    const mExpenses = expenses.filter(e => e.date.startsWith(monthPrefix));
-
-    const mExpSum = mExpenses
-      .filter(e => e.type === 'EXPENSE' || (!e.type && !e.categoryId?.startsWith('cat-saving') && e.categoryId !== 'cat-income'))
-      .reduce((sum, e) => sum + e.amount, 0);
-
-    const mSavSum = mExpenses
-      .filter(e => e.type === 'SAVING' || e.categoryId?.startsWith('cat-saving'))
-      .reduce((sum, e) => sum + e.amount, 0);
-
-    const netUSD = mSavSum - mExpSum;
-
-    return { monthIdx: idx, monthName: name, netUSD, count: mExpenses.length };
-  });
-
-  const totalYearNetUSD = yearMonths.reduce((sum, m) => sum + m.netUSD, 0);
-
-  const prevYear = () => setViewDate(new Date(year - 1, month, 1));
-  const nextYear = () => setViewDate(new Date(year + 1, month, 1));
-
-  const prevMonth = () => setViewDate(new Date(year, month - 1, 1));
-  const nextMonth = () => setViewDate(new Date(year, month + 1, 1));
+  const nextMonth = () => {
+    if (viewMonth === 11) {
+      setViewYear(y => y + 1);
+      setViewMonth(0);
+    } else {
+      setViewMonth(m => m + 1);
+    }
+  };
 
   const handleTodayClick = () => {
-    const today = new Date();
-    setViewDate(today);
+    const [y, m] = getTodayDateString().split('-').map(Number);
+    setViewYear(y);
+    setViewMonth(m - 1);
     setSelectedDay(getTodayDateString());
   };
 
+  // Selected Day Inspector Data
   const selectedDayItems = expenses.filter(e => e.date === selectedDay);
   const selectedDayExpSum = selectedDayItems
     .filter(e => e.type === 'EXPENSE' || (!e.type && !e.categoryId?.startsWith('cat-saving') && e.categoryId !== 'cat-income'))
     .reduce((sum, e) => sum + e.amount, 0);
-  const selectedDaySavSum = selectedDayItems
-    .filter(e => e.type === 'SAVING' || e.categoryId?.startsWith('cat-saving'))
-    .reduce((sum, e) => sum + e.amount, 0);
-  const selectedDayNetUSD = selectedDaySavSum - selectedDayExpSum;
 
-  const formatCellAmount = (netUSD: number) => {
-    if (netUSD === 0) return '';
-    const absUSD = Math.abs(netUSD);
-    const prefix = netUSD > 0 ? '+' : '-';
+  const selectedDayTasks = reminders.filter(r => (r.alertDate || r.dueDate) === selectedDay);
+  const selectedDayDoneTasks = selectedDayTasks.filter(r => r.completed).length;
+  const selectedDayOpenTasks = selectedDayTasks.length - selectedDayDoneTasks;
 
-    if (currency === 'KHR') {
-      const khrVal = absUSD * 4000;
-      return prefix + (khrVal >= 1000 ? Math.round(khrVal / 1000) + 'k' : '៛' + Math.round(khrVal));
-    }
-    return prefix + '$' + (absUSD >= 1000 ? (absUSD / 1000).toFixed(1) + 'k' : (absUSD % 1 === 0 ? absUSD : absUSD.toFixed(1)));
-  };
-
-  const formatSecondaryVal = (amountUSD: number, primaryCurrency: string) => {
-    if (primaryCurrency === 'USD') {
-      const khrVal = Math.round(amountUSD * KHR_PER_USD);
-      return `៛${khrVal.toLocaleString()}`;
-    } else {
-      return `$${amountUSD.toFixed(2)}`;
-    }
-  };
-
-  const getCategoryTheme = (item: any) => {
-    const isSaving = item.type === 'SAVING' || item.categoryId?.startsWith('cat-saving');
-    const isIncome = item.type === 'INCOME' || item.categoryId === 'cat-income';
-    if (isSaving) return { color: '#30D158', bg: 'rgba(48, 209, 88, 0.12)' };
-    if (isIncome) return { color: '#4A99E9', bg: 'rgba(74, 153, 233, 0.12)' };
-    switch ((item.categoryName || '').toLowerCase()) {
-      case 'food':
-        return { color: '#F3A85B', bg: 'rgba(243, 168, 91, 0.12)' };
-      case 'drink':
-      case 'coffee':
-        return { color: '#ED6C6C', bg: 'rgba(237, 108, 108, 0.12)' };
-      case 'transport':
-        return { color: '#4A99E9', bg: 'rgba(74, 153, 233, 0.12)' };
-      case 'groceries':
-        return { color: '#30D158', bg: 'rgba(48, 209, 88, 0.12)' };
-      case 'bills':
-      case 'shopping':
-      case 'party':
-        return { color: '#EC668C', bg: 'rgba(236, 102, 140, 0.12)' };
-      case 'fun':
-      case 'team':
-        return { color: '#A78BFA', bg: 'rgba(167, 139, 250, 0.12)' };
-      default:
-        return { color: '#F3A85B', bg: 'rgba(243, 168, 91, 0.12)' };
-    }
-  };
-
-  const formatHolidayDate = (dateStr: string) => {
+  const formatInspectorDate = (dateStr: string) => {
     const parts = dateStr.split('-');
-    if (parts.length < 3) return { monthName: '', dayNum: 0, dayOfWeek: '', formatted: dateStr };
-    const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-    const dayOfWeek = d.toLocaleDateString('en-US', { weekday: 'short' });
-    const monthName = d.toLocaleDateString('en-US', { month: 'short' });
-    const dayNum = parseInt(parts[2], 10);
-    return { monthName, dayNum, dayOfWeek, formatted: `${dayOfWeek}, ${monthName} ${dayNum}` };
+    if (parts.length < 3) return dateStr;
+    const m = parseInt(parts[1], 10);
+    const d = parseInt(parts[2], 10);
+    return `${d} ${SHORT_MONTH_NAMES[m - 1]}`;
   };
 
-  const currentMonthPrefix = `${year}-${(month + 1).toString().padStart(2, '0')}`;
-  const monthHolidays = getCambodiaHolidaysForYear(year).filter(h => h.dateStr.startsWith(currentMonthPrefix));
+  const currentMonthPrefix = `${viewYear}-${(viewMonth + 1).toString().padStart(2, '0')}`;
+  const khmerMonthHolidays = getCambodiaHolidaysForYear(viewYear)
+    .filter(h => h.dateStr.startsWith(currentMonthPrefix))
+    .map(h => ({ ...h, kind: 'KHMER' as const }));
+  const worldMonthHolidays = WORLD_CELEBRATION_DAYS
+    .filter(w => w.dateStr.startsWith(currentMonthPrefix))
+    .map(w => ({ ...w, kind: 'WORLD' as const }));
+  const fullMoonMonthDays = Object.entries(EXACT_BUDDHA_DAYS)
+    .filter(([dateStr, label]) => dateStr.startsWith(currentMonthPrefix) && label.includes('Full Moon'))
+    .map(([dateStr, label]) => ({ dateStr, nameEn: label, kind: 'MOON' as const }));
+  const monthHolidays = [...khmerMonthHolidays, ...worldMonthHolidays, ...fullMoonMonthDays].sort((a, b) =>
+    a.dateStr.localeCompare(b.dateStr)
+  );
+  const selectedDateDetails = getDateDetails(selectedDay);
 
   return (
-    <div style={{ padding: '16px', paddingBottom: '90px' }}>
-      {/* Top Header Bar: Month Navigation, Today Pill, and Segmented Selector */}
+    <div style={{ padding: '12px 14px', paddingBottom: '96px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {/* TOP HOLIDAY BENTO TILE: Khmer & World Holidays */}
       <div
         style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '14px',
-          gap: '8px',
-          flexWrap: 'wrap',
+          backgroundColor: 'var(--bg-card)',
+          border: '1px solid var(--border-glass)',
+          borderRadius: '24px',
+          padding: '14px 16px',
         }}
       >
-        {/* Month Title & Chevron Controls */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <h2
-            style={{
-              fontSize: '18px',
-              fontWeight: 800,
-              color: 'var(--text-primary)',
-              margin: 0,
-              letterSpacing: '-0.3px',
-            }}
-          >
-            {viewMode === 'YEAR' ? `Year ${year}` : `${MONTH_NAMES[month]} ${year}`}
-          </h2>
-          <div style={{ display: 'flex', gap: '4px' }}>
-            <button
-              type="button"
-              className="glass-pill"
-              onClick={viewMode === 'YEAR' ? prevYear : prevMonth}
+        <button
+          type="button"
+          onClick={() => setIsHolidaysOpen(!isHolidaysOpen)}
+          style={{
+            width: '100%',
+            background: 'none',
+            border: 'none',
+            padding: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            cursor: 'pointer',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div
               style={{
-                width: '28px',
-                height: '28px',
-                padding: 0,
+                width: '40px',
+                height: '40px',
+                borderRadius: '12px',
+                backgroundColor: 'rgba(237, 108, 108, 0.14)',
+                border: '1px solid rgba(237, 108, 108, 0.35)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: '8px',
+              }}
+            >
+              <KhmerHolidayIcon size={26} color="#ED6C6C" />
+            </div>
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '12px',
+                backgroundColor: 'rgba(74, 153, 233, 0.14)',
+                border: '1px solid rgba(74, 153, 233, 0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <WorldHolidayIcon size={26} color="#4A99E9" />
+            </div>
+            <div
+              style={{
+                width: '40px',
+                height: '40px',
+                borderRadius: '12px',
+                backgroundColor: 'rgba(243, 168, 91, 0.14)',
+                border: '1px solid rgba(243, 168, 91, 0.35)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <BuddhaIcon size={26} color="#F3A85B" />
+            </div>
+            <span style={{ fontSize: '15px', fontWeight: 700 }}>Holidays</span>
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                padding: '2px 7px',
+                borderRadius: '6px',
+                backgroundColor: 'var(--pill-bg)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {monthHolidays.length}
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {fullMoonMonthDays.length > 0 && (
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#F3A85B',
+                  backgroundColor: 'rgba(243, 168, 91, 0.14)',
+                  border: '1px solid rgba(243, 168, 91, 0.35)',
+                  borderRadius: '10px',
+                  padding: '4px 9px',
+                }}
+              >
+                <FullMoonIcon size={18} color="#F3A85B" />
+                <span>{formatInspectorDate(fullMoonMonthDays[0].dateStr)}</span>
+              </span>
+            )}
+            {isHolidaysOpen ? <ChevronUp size={16} color="var(--text-muted)" /> : <ChevronDown size={16} color="var(--text-muted)" />}
+          </div>
+        </button>
+
+        {/* Compact Preview Row when collapsed or Full List when expanded */}
+        {monthHolidays.length > 0 ? (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '6px',
+              marginTop: '10px',
+            }}
+          >
+            {(isHolidaysOpen ? monthHolidays : monthHolidays.slice(0, 2)).map((h, idx) => {
+              const isKhmer = h.kind === 'KHMER';
+              const isMoon = h.kind === 'MOON';
+              const accent = isKhmer ? '#ED6C6C' : isMoon ? '#F3A85B' : '#4A99E9';
+              return (
+                <button
+                  key={`${h.dateStr}-${idx}`}
+                  type="button"
+                  onClick={() => setSelectedDay(h.dateStr)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    fontSize: '12px',
+                    padding: '8px 10px',
+                    borderRadius: '12px',
+                    backgroundColor: 'var(--pill-bg)',
+                    border: selectedDay === h.dateStr
+                      ? `1px solid ${accent}`
+                      : '1px solid var(--border-glass)',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    {isKhmer ? (
+                      <KhmerHolidayIcon size={28} color="#ED6C6C" />
+                    ) : isMoon ? (
+                      <FullMoonIcon size={28} color="#F3A85B" />
+                    ) : (
+                      <WorldHolidayIcon size={28} color="#4A99E9" />
+                    )}
+                    <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: '13px' }}>{h.nameEn}</span>
+                  </div>
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      color: accent,
+                      fontWeight: 700,
+                      fontSize: '11px',
+                    }}
+                  >
+                    {formatInspectorDate(h.dateStr)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-muted)', fontWeight: 500 }}>
+            Empty
+          </div>
+        )}
+      </div>
+
+      {/* TILE 1: Interactive Month Grid (24px outer radius matte card) */}
+      <div
+        style={{
+          backgroundColor: 'var(--bg-card)',
+          border: '1px solid var(--border-glass)',
+          borderRadius: '24px',
+          padding: '16px',
+        }}
+      >
+        {/* Header: ChevronLeft / ChevronRight + 1-Word Month + Today Pill */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={prevMonth}
+              style={{
+                width: '30px',
+                height: '30px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--pill-bg)',
+                border: '1px solid var(--border-glass)',
+                color: 'var(--text-secondary)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
                 cursor: 'pointer',
               }}
               title="Previous"
             >
               <ChevronLeft size={16} />
             </button>
+
+            <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)', letterSpacing: '-0.01em' }}>
+              {MONTH_NAMES[viewMonth]}
+            </span>
+
             <button
               type="button"
-              className="glass-pill"
-              onClick={viewMode === 'YEAR' ? nextYear : nextMonth}
+              onClick={nextMonth}
               style={{
-                width: '28px',
-                height: '28px',
-                padding: 0,
+                width: '30px',
+                height: '30px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--pill-bg)',
+                border: '1px solid var(--border-glass)',
+                color: 'var(--text-secondary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                borderRadius: '8px',
                 cursor: 'pointer',
               }}
               title="Next"
@@ -248,809 +381,381 @@ export const CalendarScreen: React.FC = () => {
               <ChevronRight size={16} />
             </button>
           </div>
-        </div>
 
-        {/* Right Controls: Today Button & Segmented View Switcher */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <button
             type="button"
-            className="glass-pill"
             onClick={handleTodayClick}
             style={{
-              padding: '5px 12px',
+              height: '30px',
+              padding: '0 12px',
+              borderRadius: '10px',
+              backgroundColor: 'rgba(74, 153, 233, 0.14)',
+              border: '1px solid #4A99E9',
+              color: '#4A99E9',
               fontSize: '12px',
-              fontWeight: 600,
-              color: 'var(--text-primary)',
+              fontWeight: 700,
               cursor: 'pointer',
             }}
           >
             Today
           </button>
+        </div>
 
-          <div
-            style={{
-              display: 'flex',
-              backgroundColor: 'var(--pill-bg)',
-              borderRadius: '10px',
-              padding: '2px',
-              border: '1px solid var(--border-glass)',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('MONTH')}
+        {/* Weekday Header Row */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px', marginBottom: '6px' }}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
+            <div
+              key={day}
               style={{
-                padding: '4px 10px',
+                textAlign: 'center',
                 fontSize: '11px',
                 fontWeight: 600,
-                borderRadius: '8px',
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: viewMode === 'MONTH' ? '#4A99E9' : 'transparent',
-                color: viewMode === 'MONTH' ? '#FFFFFF' : 'var(--text-secondary)',
-                transition: 'all 0.15s ease',
+                color: 'var(--text-muted)',
+                paddingBottom: '4px',
               }}
             >
-              Month
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('YEAR')}
-              style={{
-                padding: '4px 10px',
-                fontSize: '11px',
-                fontWeight: 600,
-                borderRadius: '8px',
-                border: 'none',
-                cursor: 'pointer',
-                backgroundColor: viewMode === 'YEAR' ? '#4A99E9' : 'transparent',
-                color: viewMode === 'YEAR' ? '#FFFFFF' : 'var(--text-secondary)',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              Year
-            </button>
-          </div>
+              {day}
+            </div>
+          ))}
+        </div>
+
+        {/* Calendar Grid Cells */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px' }}>
+          {emptyLeadingCells.map((_, i) => (
+            <div key={`empty-${i}`} style={{ minHeight: '54px' }} />
+          ))}
+
+          {days.map(d => {
+            const isToday = d.dateStr === todayStr;
+            const isSelected = d.dateStr === selectedDay;
+
+            return (
+              <button
+                key={d.dateStr}
+                type="button"
+                onClick={() => setSelectedDay(d.dateStr)}
+                style={{
+                  minHeight: '54px',
+                  borderRadius: '10px',
+                  backgroundColor: isSelected
+                    ? '#4A99E9'
+                    : isToday
+                    ? 'rgba(74, 153, 233, 0.14)'
+                    : 'transparent',
+                  border: isToday && !isSelected
+                    ? '1px solid #4A99E9'
+                    : '1px solid transparent',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '4px',
+                  cursor: 'pointer',
+                  padding: '4px 0',
+                  position: 'relative',
+                  transition: 'all 0.14s ease',
+                }}
+              >
+                <span
+                  className="tabular-nums"
+                  style={{
+                    fontSize: '14px',
+                    fontWeight: isSelected || isToday ? 700 : 500,
+                    color: isSelected
+                      ? '#FFFFFF'
+                      : isToday
+                      ? '#4A99E9'
+                      : d.dateDetails?.holiday?.isNational
+                      ? '#ED6C6C'
+                      : 'var(--text-primary)',
+                    lineHeight: 1,
+                  }}
+                >
+                  {d.dayNum}
+                </span>
+
+                {/* Max 2 Activity Dots (Spend + Tasks) */}
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px', height: '5px' }}>
+                  {d.hasExpenses && (
+                    <span
+                      style={{
+                        width: '4px',
+                        height: '4px',
+                        borderRadius: '50%',
+                        backgroundColor: isSelected
+                          ? '#FFFFFF'
+                          : d.isOverAllowance
+                          ? '#EC668C'
+                          : '#F3A85B',
+                      }}
+                    />
+                  )}
+                  {d.hasTasks && (
+                    <span
+                      style={{
+                        width: '4px',
+                        height: '4px',
+                        borderRadius: '50%',
+                        backgroundColor: isSelected
+                          ? 'rgba(255, 255, 255, 0.8)'
+                          : d.hasPendingTasks
+                          ? '#ED6C6C'
+                          : '#6C7B8A',
+                      }}
+                    />
+                  )}
+                </div>
+
+                {/* Khmer Holiday / World Holiday / Full Moon / Holy Day Marker */}
+                {!isSelected && (d.dateDetails?.holiday || d.dateDetails?.worldDay || d.dateDetails?.isBuddhaDay || d.dateDetails?.culturalEvent) && (
+                  <div style={{ position: 'absolute', top: '3px', right: '3px', opacity: 0.95 }}>
+                    {d.dateDetails.buddhaDayName?.includes('Full Moon') ? (
+                      <FullMoonIcon size={18} color="#F3A85B" />
+                    ) : d.dateDetails.holiday ? (
+                      <KhmerHolidayIcon size={18} color="#ED6C6C" />
+                    ) : d.dateDetails.worldDay ? (
+                      <WorldHolidayIcon size={18} color="#4A99E9" />
+                    ) : d.dateDetails.culturalEvent ? (
+                      <BenOfferingIcon size={17} />
+                    ) : (
+                      <BuddhaIcon size={17} color="#F3A85B" />
+                    )}
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Slim Month Holidays Collapsible Bar */}
+      {/* TILE 2: Day Inspector (24px outer radius matte card) */}
       <div
-        className="glass-panel"
         style={{
-          padding: '10px 14px',
-          marginBottom: '14px',
-          borderRadius: '16px',
-          borderColor: 'var(--border-glass)',
           backgroundColor: 'var(--bg-card)',
+          border: '1px solid var(--border-glass)',
+          borderRadius: '24px',
+          padding: '16px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
         }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '28px',
-                height: '28px',
-                borderRadius: '8px',
-                backgroundColor: 'rgba(237, 108, 108, 0.1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <CambodiaFlagBadge size={16} />
-            </div>
-            <div>
-              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>
-                Holidays
+        {/* Header: Selected ICT Date + Compact Log Button */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <CalendarIcon size={16} color="#4A99E9" />
+            <span style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {formatInspectorDate(selectedDay)}
+            </span>
+            {(selectedDateDetails?.holiday?.nameEn || selectedDateDetails?.worldDay?.nameEn || selectedDateDetails?.buddhaDayName) && (
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: selectedDateDetails.holiday ? '#ED6C6C' : selectedDateDetails.worldDay ? '#4A99E9' : '#F3A85B',
+                  backgroundColor: selectedDateDetails.holiday
+                    ? 'rgba(237, 108, 108, 0.14)'
+                    : selectedDateDetails.worldDay
+                    ? 'rgba(74, 153, 233, 0.14)'
+                    : 'rgba(243, 168, 91, 0.14)',
+                  padding: '3px 8px',
+                  borderRadius: '8px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                }}
+              >
+                {selectedDateDetails.buddhaDayName?.includes('Full Moon') ? (
+                  <FullMoonIcon size={20} color="#F3A85B" />
+                ) : selectedDateDetails.holiday ? (
+                  <KhmerHolidayIcon size={20} color="#ED6C6C" />
+                ) : selectedDateDetails.worldDay ? (
+                  <WorldHolidayIcon size={20} color="#4A99E9" />
+                ) : (
+                  <BuddhaIcon size={20} color="#F3A85B" />
+                )}
+                <span>
+                  {selectedDateDetails.holiday?.nameEn || selectedDateDetails.worldDay?.nameEn || selectedDateDetails.buddhaDayName}
+                </span>
               </span>
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', marginLeft: '6px', fontWeight: 500 }}>
-                {monthHolidays.length}
-              </span>
-            </div>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={() => setIsHolidaysOpen(!isHolidaysOpen)}
-            className="glass-pill"
+            onClick={() => {
+              if (onQuickLog) {
+                onQuickLog(selectedDay);
+              } else {
+                setIsAddExpenseOpen(true);
+              }
+            }}
             style={{
+              height: '32px',
+              padding: '0 10px',
+              borderRadius: '10px',
+              backgroundColor: 'var(--pill-bg)',
+              border: '1px solid var(--border-glass)',
+              color: '#4A99E9',
+              fontSize: '12px',
+              fontWeight: 700,
               display: 'flex',
               alignItems: 'center',
               gap: '4px',
-              padding: '3px 8px',
-              fontSize: '11px',
-              fontWeight: 500,
-              color: 'var(--text-secondary)',
               cursor: 'pointer',
             }}
           >
-            {isHolidaysOpen ? 'Hide' : 'Show'}
-            {isHolidaysOpen ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+            <Plus size={14} strokeWidth={2.5} />
+            <span>Log</span>
           </button>
         </div>
 
-        {/* Collapsible List of Holidays */}
-        {isHolidaysOpen && (
+        {/* Two-Column Summary Strip (12px inner cards) */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
           <div
             style={{
-              marginTop: '10px',
-              paddingTop: '10px',
-              borderTop: '1px solid var(--border-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '6px',
-              maxHeight: '220px',
-              overflowY: 'auto',
+              backgroundColor: 'var(--pill-bg)',
+              borderRadius: '12px',
+              border: '1px solid var(--border-glass)',
+              padding: '10px 12px',
             }}
           >
-            {monthHolidays.length > 0 ? (
-              monthHolidays.map(h => {
-                const dateInfo = formatHolidayDate(h.dateStr);
-                const isSelected = selectedDay === h.dateStr;
+            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '2px' }}>
+              Spent
+            </div>
+            <div className="tabular-nums" style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)' }}>
+              {formatCurrency(selectedDayExpSum, currency)}
+            </div>
+          </div>
 
-                return (
-                  <div
-                    key={h.dateStr + h.nameEn}
-                    onClick={() => {
-                      setSelectedDay(h.dateStr);
-                      setViewDate(new Date(h.dateStr + 'T00:00:00'));
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '8px 10px',
-                      borderRadius: '10px',
-                      backgroundColor: isSelected ? 'rgba(237, 108, 108, 0.15)' : 'var(--pill-bg)',
-                      border: isSelected ? '1px solid #ED6C6C' : '1px solid var(--border-subtle)',
-                      cursor: 'pointer',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: 1 }}>
-                      <div
-                        style={{
-                          width: '36px',
-                          height: '36px',
-                          borderRadius: '8px',
-                          backgroundColor: 'rgba(237, 108, 108, 0.1)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
-                        }}
-                      >
-                        <span style={{ fontSize: '8px', fontWeight: 700, color: '#ED6C6C', textTransform: 'uppercase' }}>
-                          {dateInfo.monthName}
-                        </span>
-                        <span className="tabular-nums" style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>
-                          {dateInfo.dayNum}
-                        </span>
-                      </div>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        {h.nameKh && (
-                          <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)', fontFamily: 'var(--font-khmer)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.3 }}>
-                            {h.nameKh}
-                          </div>
-                        )}
-                        <div style={{ fontSize: '10px', color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {h.nameEn}
-                        </div>
-                      </div>
-                    </div>
+          <div
+            style={{
+              backgroundColor: 'var(--pill-bg)',
+              borderRadius: '12px',
+              border: '1px solid var(--border-glass)',
+              padding: '10px 12px',
+            }}
+          >
+            <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '2px' }}>
+              Tasks
+            </div>
+            <div className="tabular-nums" style={{ fontSize: '16px', fontWeight: 800, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ color: selectedDayOpenTasks > 0 ? '#ED6C6C' : 'var(--text-primary)' }}>
+                {selectedDayOpenTasks} Open
+              </span>
+              <span style={{ color: 'var(--text-muted)', fontSize: '12px', fontWeight: 600 }}>
+                {selectedDayDoneTasks} Done
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Unified Feed: Day Transactions & Tasks */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          {selectedDayItems.length === 0 && selectedDayTasks.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '18px 0', color: 'var(--text-muted)', fontSize: '13px', fontWeight: 500 }}>
+              Empty
+            </div>
+          ) : (
+            <>
+              {/* Tasks for Selected Day */}
+              {selectedDayTasks.map(task => (
+                <button
+                  key={task.id}
+                  type="button"
+                  onClick={() => toggleReminder(task.id)}
+                  style={{
+                    backgroundColor: 'var(--pill-bg)',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-glass)',
+                    padding: '10px 12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    {task.completed ? (
+                      <CheckCircle2 size={16} color="#6C7B8A" />
+                    ) : (
+                      <Circle size={16} color="#ED6C6C" />
+                    )}
                     <span
                       style={{
-                        fontSize: '9px',
+                        fontSize: '13px',
                         fontWeight: 600,
-                        color: '#ED6C6C',
-                        backgroundColor: 'rgba(237, 108, 108, 0.12)',
-                        padding: '2px 6px',
-                        borderRadius: '6px',
-                        flexShrink: 0,
+                        color: task.completed ? 'var(--text-muted)' : 'var(--text-primary)',
+                        textDecoration: task.completed ? 'line-through' : 'none',
                       }}
                     >
-                      Holiday
+                      {task.title}
                     </span>
                   </div>
-                );
-              })
-            ) : (
-              <div style={{ fontSize: '11px', color: 'var(--text-muted)', textAlign: 'center', padding: '8px 0' }}>
-                None
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* YEAR VIEW MODE */}
-      {viewMode === 'YEAR' && (
-        <div className="glass-panel" style={{ padding: '16px', marginBottom: '16px', borderRadius: '20px' }}>
-          <div
-            style={{
-              textAlign: 'center',
-              padding: '12px',
-              borderRadius: '12px',
-              backgroundColor: 'var(--pill-bg)',
-              marginBottom: '14px',
-              border: '1px solid var(--border-subtle)',
-            }}
-          >
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 600 }}>Net</div>
-            <div
-              className="tabular-nums"
-              style={{
-                fontSize: '22px',
-                fontWeight: 800,
-                marginTop: '2px',
-                color: totalYearNetUSD >= 0 ? '#30D158' : '#ED6C6C',
-              }}
-            >
-              {(totalYearNetUSD >= 0 ? '+' : '') + formatCurrency(totalYearNetUSD, currency)}
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-            {yearMonths.map(m => (
-              <div
-                key={m.monthIdx}
-                onClick={() => {
-                  setViewDate(new Date(year, m.monthIdx, 1));
-                  setViewMode('MONTH');
-                }}
-                className="glass-panel"
-                style={{
-                  padding: '12px 6px',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  borderColor: 'var(--border-glass)',
-                  backgroundColor: 'var(--bg-card)',
-                  borderRadius: '14px',
-                }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 700 }}>{m.monthName}</div>
-                <div
-                  className="tabular-nums"
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    marginTop: '2px',
-                    color: m.netUSD > 0 ? '#30D158' : m.netUSD < 0 ? '#ED6C6C' : 'var(--text-muted)',
-                  }}
-                >
-                  {m.netUSD !== 0 ? formatCellAmount(m.netUSD) : '-'}
-                </div>
-                <div style={{ fontSize: '9px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                  {m.count}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* MONTH VIEW GRID MODE */}
-      {viewMode === 'MONTH' && (
-        <div
-          className="glass-panel"
-          style={{
-            padding: '12px 10px',
-            marginBottom: '16px',
-            borderRadius: '20px',
-            borderColor: 'var(--border-glass)',
-            backgroundColor: 'var(--bg-card)',
-          }}
-        >
-          {/* Day of Week Headers */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(7, 1fr)',
-              gap: '4px',
-              textAlign: 'center',
-              marginBottom: '6px',
-            }}
-          >
-            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, idx) => {
-              const isWeekendHeader = idx === 0 || idx === 6;
-              return (
-                <div
-                  key={d}
-                  style={{
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    color: isWeekendHeader ? '#ED6C6C' : 'var(--text-muted)',
-                    padding: '2px 0',
-                  }}
-                >
-                  {d}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* 7-Column Grid Cells */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '4px' }}>
-            {emptyLeadingCells.map((_, i) => (
-              <div key={'empty-' + i} style={{ height: '54px' }} />
-            ))}
-
-            {days.map(item => {
-              const isSel = selectedDay === item.dateStr;
-              const isToday = item.dateStr === getTodayDateString();
-              const isHoliday = !!item.dateDetails.holiday;
-              const isBuddhaDay = item.dateDetails.isBuddhaDay;
-              const isCultural = !!item.dateDetails.culturalEvent;
-              const net = item.netDailyBalance;
-              const dayOfWeekNum = new Date(item.dateStr + 'T00:00:00').getDay();
-              const isWeekend = dayOfWeekNum === 0 || dayOfWeekNum === 6;
-              const hasExpense = item.dayExpSum > 0;
-              const hasSaving = item.daySavSum > 0;
-
-              // Up to 3 discrete micro-dots underneath for transactions
-              const dots: { color: string; id: string }[] = [];
-              if (hasExpense) dots.push({ color: '#4A99E9', id: 'e' });
-              if (hasSaving) dots.push({ color: '#30D158', id: 's' });
-
-              return (
-                <div
-                  key={item.dateStr}
-                  onClick={() => setSelectedDay(item.dateStr)}
-                  style={{
-                    position: 'relative',
-                    height: '54px',
-                    borderRadius: '12px',
-                    border: isSel
-                      ? '1.5px solid #4A99E9'
-                      : isHoliday
-                      ? '1px solid rgba(237, 108, 108, 0.4)'
-                      : isToday
-                      ? '1px solid rgba(74, 153, 233, 0.4)'
-                      : '1px solid var(--border-subtle)',
-                    backgroundColor: isHoliday
-                      ? 'rgba(237, 108, 108, 0.12)'
-                      : isSel
-                      ? 'var(--pill-hover)'
-                      : 'var(--pill-bg)',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '3px 1px',
-                    cursor: 'pointer',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  {/* Day Number and Visual Indicators (Same as before) */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px', minHeight: '22px' }}>
-                    {isToday ? (
-                      <div
-                        style={{
-                          width: '20px',
-                          height: '20px',
-                          borderRadius: '50%',
-                          backgroundColor: '#4A99E9',
-                          color: '#FFFFFF',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                          lineHeight: 1,
-                        }}
-                      >
-                        {item.dayNum}
-                      </div>
-                    ) : (
-                      <span
-                        style={{
-                          fontSize: '11px',
-                          fontWeight: isSel ? 800 : 600,
-                          color: isHoliday
-                            ? '#ED6C6C'
-                            : isSel
-                            ? 'var(--text-primary)'
-                            : isWeekend
-                            ? '#ED6C6C'
-                            : 'var(--text-secondary)',
-                          lineHeight: '20px',
-                        }}
-                      >
-                        {item.dayNum}
-                      </span>
-                    )}
-
-                    {/* Emoji & Vector Indicators Same As Before */}
-                    {isHoliday && <CambodiaFlagBadge size={10} />}
-                    {isBuddhaDay && !isHoliday && <BuddhaIcon size={11} color="#F59E0B" />}
-                    {isCultural && !isHoliday && !isBuddhaDay && <BenOfferingIcon size={10} color="#3B82F6" />}
-                    {item.dateDetails.worldDay && !isHoliday && !isBuddhaDay && !isCultural && (
-                      <CategoryIconRenderer icon={item.dateDetails.worldDay.icon || 'heart'} size={10} color="#EC4899" />
-                    )}
-                  </div>
-
-                  {/* Net Cashflow Amount Display */}
-                  {net !== 0 ? (
-                    <div
-                      className="tabular-nums"
-                      style={{
-                        fontSize: '8.5px',
-                        fontWeight: 700,
-                        color: net > 0 ? '#30D158' : '#ED6C6C',
-                        lineHeight: 1,
-                      }}
-                    >
-                      {formatCellAmount(net)}
-                    </div>
-                  ) : (
-                    <div style={{ height: '8px' }} />
-                  )}
-
-                  {/* Micro-Dots Indicators */}
-                  <div
+                  <span
                     style={{
-                      display: 'flex',
-                      gap: '2.5px',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      height: '4px',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: task.completed ? '#6C7B8A' : '#ED6C6C',
                     }}
                   >
-                    {dots.map(d => (
-                      <span
-                        key={d.id}
-                        style={{
-                          width: '3.5px',
-                          height: '3.5px',
-                          borderRadius: '50%',
-                          backgroundColor: d.color,
-                          display: 'inline-block',
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+                    {task.dueTime || 'Task'}
+                  </span>
+                </button>
+              ))}
 
-      {/* Selected Day Agenda Bento Section */}
-      <div
-        className="glass-panel"
-        style={{
-          padding: '16px',
-          borderRadius: '20px',
-          borderColor: 'var(--border-glass)',
-          backgroundColor: 'var(--bg-card)',
-        }}
-      >
-        {/* Bento Header: Title & Day Net Balance */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: '10px',
-          }}
-        >
-          <div>
-            <h3
-              style={{
-                fontSize: '16px',
-                fontWeight: 800,
-                color: 'var(--text-primary)',
-                margin: 0,
-                letterSpacing: '-0.2px',
-              }}
-            >
-              Activity
-            </h3>
-            <div style={{ fontSize: '11px', color: 'var(--text-secondary)', fontWeight: 500, marginTop: '2px' }}>
-              {selectedDateDetails.formattedDateEn}
-            </div>
-          </div>
-
-          <div style={{ textAlign: 'right' }}>
-            <span
-              className="tabular-nums"
-              style={{
-                fontSize: '16px',
-                fontWeight: 800,
-                color: selectedDayNetUSD > 0 ? '#30D158' : selectedDayNetUSD < 0 ? '#ED6C6C' : 'var(--text-secondary)',
-              }}
-            >
-              {(selectedDayNetUSD > 0 ? '+' : '') + formatCurrency(selectedDayNetUSD, currency)}
-            </span>
-          </div>
-        </div>
-
-        {/* Status Metrics Pills Bar */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '14px' }}>
-          <span
-            className="glass-pill"
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              fontWeight: 600,
-              color: 'var(--text-secondary)',
-              backgroundColor: 'var(--pill-bg)',
-            }}
-          >
-            Items: {selectedDayItems.length}
-          </span>
-          <span
-            className="glass-pill"
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              fontWeight: 600,
-              color: selectedDayExpSum > 0 ? '#ED6C6C' : 'var(--text-secondary)',
-              backgroundColor: 'var(--pill-bg)',
-            }}
-          >
-            Expenses: {formatCurrency(selectedDayExpSum, currency)}
-          </span>
-          <span
-            className="glass-pill"
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              fontWeight: 600,
-              color: selectedDaySavSum > 0 ? '#30D158' : 'var(--text-secondary)',
-              backgroundColor: 'var(--pill-bg)',
-            }}
-          >
-            Savings: {formatCurrency(selectedDaySavSum, currency)}
-          </span>
-
-          {/* Holiday Badge */}
-          {selectedDateDetails.holiday && (
-            <span
-              className="glass-pill"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '4px 8px',
-                fontSize: '11px',
-                fontWeight: 600,
-                color: '#ED6C6C',
-                backgroundColor: 'rgba(237, 108, 108, 0.12)',
-                borderColor: 'rgba(237, 108, 108, 0.25)',
-              }}
-            >
-              <CambodiaFlagBadge size={12} />
-              <span style={{ fontFamily: 'var(--font-khmer)' }}>
-                {selectedDateDetails.holiday.nameKh || selectedDateDetails.holiday.nameEn}
-              </span>
-            </span>
-          )}
-
-          {/* Buddhist Holy Day Badge */}
-          {selectedDateDetails.isBuddhaDay && !selectedDateDetails.holiday && (
-            <span
-              className="glass-pill"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '4px 8px',
-                fontSize: '11px',
-                fontWeight: 600,
-                color: '#F3A85B',
-                backgroundColor: 'rgba(243, 168, 91, 0.12)',
-                borderColor: 'rgba(243, 168, 91, 0.25)',
-              }}
-            >
-              <BuddhaIcon size={12} color="#F3A85B" />
-              <span style={{ fontFamily: 'var(--font-khmer)' }}>
-                {selectedDateDetails.buddhaDayName}
-              </span>
-            </span>
-          )}
-
-          {/* Cultural Season Badge */}
-          {selectedDateDetails.culturalEvent && !selectedDateDetails.holiday && (
-            <span
-              className="glass-pill"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '4px 8px',
-                fontSize: '11px',
-                fontWeight: 600,
-                color: '#4A99E9',
-                backgroundColor: 'rgba(74, 153, 233, 0.12)',
-                borderColor: 'rgba(74, 153, 233, 0.25)',
-              }}
-            >
-              <BenOfferingIcon size={12} color="#4A99E9" />
-              <span style={{ fontFamily: 'var(--font-khmer)' }}>
-                {selectedDateDetails.culturalEvent}
-              </span>
-            </span>
-          )}
-        </div>
-
-        {/* Transactions Stack for Selected Day */}
-        {selectedDayItems.length > 0 ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {selectedDayItems.map(item => {
-              const theme = getCategoryTheme(item);
-              const isSaving = item.type === 'SAVING' || item.categoryId?.startsWith('cat-saving');
-              const isIncome = item.type === 'INCOME' || item.categoryId === 'cat-income';
-              const formattedMain = formatCurrency(item.amount, currency);
-              const secondaryFormatted = formatSecondaryVal(item.amount, currency);
-
-              return (
-                <div
+              {/* Transactions for Selected Day */}
+              {selectedDayItems.map(item => (
+                <button
                   key={item.id}
+                  type="button"
                   onClick={() => setSelectedExpenseForEdit(item)}
-                  className="glass-panel"
                   style={{
+                    backgroundColor: 'var(--pill-bg)',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-glass)',
+                    padding: '10px 12px',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    padding: '12px 14px',
-                    borderRadius: '16px',
-                    border: '1px solid var(--border-glass)',
-                    backgroundColor: 'var(--bg-card)',
                     cursor: 'pointer',
-                    transition: 'all 0.15s ease',
+                    textAlign: 'left',
                   }}
                 >
-                  {/* Left: Category Icon Badge & Information */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                     <div
                       style={{
-                        width: '42px',
-                        height: '42px',
-                        borderRadius: '14px',
-                        backgroundColor: theme.bg,
+                        width: '28px',
+                        height: '28px',
+                        borderRadius: '8px',
+                        backgroundColor: 'rgba(74, 153, 233, 0.14)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        color: theme.color,
-                        flexShrink: 0,
                       }}
                     >
-                      {isSaving ? (
-                        <PiggyBank size={20} color={theme.color} />
-                      ) : (
-                        <CategoryIconRenderer icon={item.categoryIcon || 'receipt-outline'} size={20} color={theme.color} />
+                      <CategoryIconRenderer icon={item.categoryIcon} size={14} color={item.categoryColor || '#4A99E9'} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                        {item.title}
+                      </div>
+                      {item.notes && (
+                        <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{item.notes}</div>
                       )}
                     </div>
-
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: '14px',
-                          fontWeight: 700,
-                          color: 'var(--text-primary)',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          letterSpacing: '-0.2px',
-                        }}
-                      >
-                        {item.title || item.categoryName}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '11px',
-                          color: 'var(--text-secondary)',
-                          fontWeight: 500,
-                          marginTop: '2px',
-                        }}
-                      >
-                        {item.paymentMethod || 'Cash'}
-                      </div>
-                    </div>
                   </div>
-
-                  {/* Right: Amounts & Quick Delete Button */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
-                    <div style={{ textAlign: 'right' }}>
-                      <div
-                        className="tabular-nums"
-                        style={{
-                          fontSize: '15px',
-                          fontWeight: 800,
-                          letterSpacing: '-0.2px',
-                          color: isSaving || isIncome ? '#30D158' : '#ED6C6C',
-                        }}
-                      >
-                        {isSaving || isIncome ? `+${formattedMain}` : `-${formattedMain}`}
-                      </div>
-                      <div
-                        style={{
-                          fontSize: '10px',
-                          color: 'var(--text-secondary)',
-                          marginTop: '1px',
-                          fontWeight: 500,
-                        }}
-                      >
-                        {secondaryFormatted}
-                      </div>
-                    </div>
-
-                    {/* Inline Quick Delete Button */}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (window.confirm('Delete?')) {
-                          deleteExpense(item.id);
-                        }
-                      }}
-                      className="glass-pill"
-                      style={{
-                        width: '32px',
-                        height: '32px',
-                        padding: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        borderRadius: '10px',
-                        border: '1px solid var(--border-glass)',
-                        backgroundColor: 'rgba(237, 108, 108, 0.08)',
-                        color: '#ED6C6C',
-                        cursor: 'pointer',
-                      }}
-                      title="Delete"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div
-            className="glass-panel"
-            style={{
-              padding: '24px 16px',
-              textAlign: 'center',
-              borderRadius: '16px',
-              border: '1px solid var(--border-glass)',
-              backgroundColor: 'var(--bg-card)',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-            }}
-          >
-            <div
-              style={{
-                width: '38px',
-                height: '38px',
-                borderRadius: '12px',
-                backgroundColor: 'rgba(74, 153, 233, 0.1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#4A99E9',
-                marginBottom: '2px',
-              }}
-            >
-              <Calendar size={18} />
-            </div>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-primary)' }}>
-              Quiet
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              None
-            </div>
-          </div>
-        )}
+                  <span className="tabular-nums" style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)' }}>
+                    {formatCurrency(item.amount, currency)}
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
       </div>
+
     </div>
   );
 };

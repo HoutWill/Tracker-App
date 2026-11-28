@@ -6,6 +6,7 @@ import { getTodayDateString, formatCleanDate, StorageService } from '../services
 import { ReminderDetailModal } from '../components/ReminderDetailModal';
 import { PlannerDayAgendaModal } from '../components/PlannerDayAgendaModal';
 import { PlannerPresetGrid } from '../components/PlannerPresetGrid';
+import { shareToAppleReminders, syncToAppleCalendar } from '../services/calendarSyncService';
 import { ReminderItem, ReminderCategory, PlannerPreset } from '../types';
 import { PLANNER_QUICK_PRESETS } from '../constants/presets';
 import { triggerHaptic } from '../services/soundService';
@@ -55,7 +56,8 @@ type FilterTab = 'TODAY' | 'SCHEDULED' | 'ALL' | 'FLAGGED' | 'URGENT' | 'COMPLET
 
 export const PlannerScreen: React.FC = () => {
   const { pageColors } = useTheme();
-  const pageAccent = pageColors?.EXPENSES || '#6C5CE7';
+  const rawAccent = pageColors?.EXPENSES || '#4A99E9';
+  const pageAccent = rawAccent.toUpperCase() === '#FFFFFF' ? '#4A99E9' : rawAccent;
 
   const {
     reminders,
@@ -135,6 +137,11 @@ export const PlannerScreen: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<ReminderCategory | 'ALL'>('ALL');
   const [quickTaskTitle, setQuickTaskTitle] = useState('');
+  const [quickTaskTime, setQuickTaskTime] = useState('09:00');
+  const [quickTaskAlert, setQuickTaskAlert] = useState(true);
+  const [syncToast, setSyncToast] = useState<string | null>(null);
+  const [showFilterPanel, setShowFilterPanel] = useState<boolean>(false);
+  const [sortBy, setSortBy] = useState<'RECENT' | 'DUE' | 'PRIORITY'>('RECENT');
   const [isListeningSearch, setIsListeningSearch] = useState(false);
   const recognitionRef = useRef<any>(null);
 
@@ -143,15 +150,19 @@ export const PlannerScreen: React.FC = () => {
     const cleanTitle = quickTaskTitle.trim().slice(0, 150);
     if (!cleanTitle) return;
     triggerHaptic(12);
+    const targetDate = selectedDayFilter || today;
     addReminder({
       title: cleanTitle,
       notes: '',
       category: categoryFilter !== 'ALL' ? categoryFilter : 'TASK',
       priority: activeFilter === 'FLAGGED' ? 'HIGH' : activeFilter === 'URGENT' ? 'HIGH' : 'LOW',
       level: activeFilter === 'URGENT' ? 'URGENT' : activeFilter === 'FLAGGED' ? 'FLAGGED' : 'SIMPLE',
-      dueDate: selectedDayFilter || today,
-      dueTime: '09:00',
-      alertEnabled: true,
+      dueDate: targetDate,
+      dueTime: quickTaskTime || '09:00',
+      alertDate: targetDate,
+      alertTime: quickTaskTime || '09:00',
+      alertEnabled: quickTaskAlert,
+      alarmOffsetMinutes: 0,
     });
     setQuickTaskTitle('');
   };
@@ -214,7 +225,8 @@ export const PlannerScreen: React.FC = () => {
     const allDone = updatedChecklist.length > 0 && updatedChecklist.every(st => st.done);
     updateReminder(reminderId, {
       checklist: updatedChecklist,
-      ...(allDone && !reminder.completed ? { completed: true } : {})
+      ...(allDone && !reminder.completed ? { completed: true } : {}),
+      ...(!allDone && reminder.completed ? { completed: false } : {}),
     });
   };
 
@@ -245,17 +257,21 @@ export const PlannerScreen: React.FC = () => {
 
   const isThisWeek = (dateStr: string) => {
     try {
-      const d = new Date(dateStr);
-      const now = new Date();
-      const first = now.getDate() - now.getDay();
-      const last = first + 6;
-      const startOfWeek = new Date(now.setDate(first));
-      const endOfWeek = new Date(now.setDate(last));
-      return d >= startOfWeek && d <= endOfWeek;
+      const [ty, tm, td] = today.split('-').map(Number);
+      const base = new Date(ty, tm - 1, td);
+      const dayOfWeek = base.getDay();
+      const start = new Date(ty, tm - 1, td - dayOfWeek);
+      const end = new Date(ty, tm - 1, td - dayOfWeek + 6);
+      const toYmd = (dt: Date) =>
+        `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      return dateStr >= toYmd(start) && dateStr <= toYmd(end);
     } catch (e) {
       return false;
     }
   };
+
+  const priorityRank = (r: ReminderItem) =>
+    r.level === 'URGENT' ? 0 : (r.priority === 'HIGH' || r.level === 'FLAGGED') ? 1 : 2;
 
   const displayedReminders = reminders
     .filter(r => {
@@ -286,7 +302,19 @@ export const PlannerScreen: React.FC = () => {
       if (activeFilter === 'COMPLETED') return r.completed;
       return true; // ALL
     })
-    .sort((a, b) => (a.completed === b.completed ? b.createdAt - a.createdAt : a.completed ? 1 : -1));
+    .sort((a, b) => {
+      if (a.completed !== b.completed) return a.completed ? 1 : -1;
+      if (sortBy === 'DUE') {
+        const aKey = `${a.dueDate} ${a.dueTime || '23:59'}`;
+        const bKey = `${b.dueDate} ${b.dueTime || '23:59'}`;
+        return aKey.localeCompare(bKey);
+      }
+      if (sortBy === 'PRIORITY') {
+        const rankDiff = priorityRank(a) - priorityRank(b);
+        if (rankDiff !== 0) return rankDiff;
+      }
+      return b.createdAt - a.createdAt;
+    });
 
   // Dynamic scope reminders calculation for Hero Progress Card & date filtering
   const activeScopeReminders = reminders.filter(r => {
@@ -301,6 +329,7 @@ export const PlannerScreen: React.FC = () => {
   const activeDoneCount = activeScopeReminders.filter(r => r.completed).length;
   const activeUrgentCount = activeScopeReminders.filter(r => r.level === 'URGENT' && !r.completed).length;
   const activeFlaggedCount = activeScopeReminders.filter(r => (r.priority === 'HIGH' || r.level === 'FLAGGED') && !r.completed).length;
+  const activeOverdueCount = activeScopeReminders.filter(r => !r.completed && r.dueDate < today).length;
   const activeRemainingCount = activeScopeReminders.length - activeDoneCount;
 
   const completionPct = activeScopeReminders.length > 0
@@ -335,75 +364,7 @@ export const PlannerScreen: React.FC = () => {
   };
 
   return (
-    <div style={{ padding: '16px', paddingBottom: '90px' }}>
-
-
-      {/* Top Segmented Tab Switcher */}
-      <div
-        className="glass-panel"
-        style={{
-          display: 'flex',
-          padding: '4px',
-          borderRadius: '16px',
-          marginBottom: '16px',
-          backgroundColor: 'var(--pill-bg)',
-          border: '1px solid var(--border-glass)',
-          boxShadow: '0 4px 14px rgba(0, 0, 0, 0.15)',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setPlannerTab('REMINDERS')}
-          style={{
-            flex: 1,
-            padding: '9px 0',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: plannerTab === 'REMINDERS' ? '#4A99E9' : 'transparent',
-            color: plannerTab === 'REMINDERS' ? '#FFFFFF' : 'var(--text-secondary)',
-            fontSize: '13px',
-            fontWeight: plannerTab === 'REMINDERS' ? 800 : 600,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            boxShadow: plannerTab === 'REMINDERS' ? '0 3px 10px rgba(74, 153, 233, 0.4)' : 'none',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-            transform: plannerTab === 'REMINDERS' ? 'scale(1.01)' : 'scale(1)',
-          }}
-        >
-          <Bell size={15} />
-          <span>Reminders</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setPlannerTab('CALENDAR')}
-          style={{
-            flex: 1,
-            padding: '9px 0',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: plannerTab === 'CALENDAR' ? '#4A99E9' : 'transparent',
-            color: plannerTab === 'CALENDAR' ? '#FFFFFF' : 'var(--text-secondary)',
-            fontSize: '13px',
-            fontWeight: plannerTab === 'CALENDAR' ? 800 : 600,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '6px',
-            boxShadow: plannerTab === 'CALENDAR' ? '0 3px 10px rgba(74, 153, 233, 0.4)' : 'none',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-            transform: plannerTab === 'CALENDAR' ? 'scale(1.01)' : 'scale(1)',
-          }}
-        >
-          <Calendar size={15} />
-          <span>Calendar</span>
-        </button>
-      </div>
-
+    <div style={{ padding: '12px 14px', paddingBottom: '96px' }}>
       {plannerTab === 'REMINDERS' ? (
         <>
         {/* 1. Circular Progress Gauge Hero Card */}
@@ -435,7 +396,7 @@ export const PlannerScreen: React.FC = () => {
                   cy="42"
                   r="34"
                   fill="transparent"
-                  stroke="#00E5FF"
+                  stroke="#4A99E9"
                   strokeWidth="7"
                   strokeDasharray="213.628"
                   strokeDashoffset={213.628 - (213.628 * completionPct) / 100}
@@ -532,127 +493,56 @@ export const PlannerScreen: React.FC = () => {
                 </div>
               </div>
 
-              {/* 4 Summary Count Bento Cards */}
+              {/* 4 Interactive Display Info Bento Cards */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px' }}>
-                <div style={{ padding: '6px 2px', borderRadius: '10px', backgroundColor: 'rgba(74, 153, 233, 0.08)', border: '1px solid rgba(74, 153, 233, 0.2)', textAlign: 'center' }}>
-                  <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 900, color: '#4A99E9' }}>{activeScopeReminders.length}</div>
-                  <div style={{ fontSize: '9px', fontWeight: 700, color: 'var(--text-secondary)', marginTop: '1px' }}>Total</div>
-                </div>
-                <div style={{ padding: '6px 2px', borderRadius: '10px', backgroundColor: 'rgba(48, 209, 88, 0.08)', border: '1px solid rgba(48, 209, 88, 0.2)', textAlign: 'center' }}>
-                  <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 900, color: '#30D158' }}>{activeDoneCount}</div>
-                  <div style={{ fontSize: '9px', fontWeight: 700, color: 'var(--text-secondary)', marginTop: '1px' }}>Done</div>
-                </div>
-                <div style={{ padding: '6px 2px', borderRadius: '10px', backgroundColor: 'rgba(236, 102, 140, 0.08)', border: '1px solid rgba(236, 102, 140, 0.2)', textAlign: 'center' }}>
-                  <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 900, color: '#EC668C' }}>{activeUrgentCount}</div>
-                  <div style={{ fontSize: '9px', fontWeight: 700, color: 'var(--text-secondary)', marginTop: '1px' }}>Urgent</div>
-                </div>
-                <div style={{ padding: '6px 2px', borderRadius: '10px', backgroundColor: 'rgba(243, 168, 91, 0.08)', border: '1px solid rgba(243, 168, 91, 0.2)', textAlign: 'center' }}>
-                  <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 900, color: '#F3A85B' }}>{activeFlaggedCount}</div>
-                  <div style={{ fontSize: '9px', fontWeight: 700, color: 'var(--text-secondary)', marginTop: '1px' }}>Flagged</div>
-                </div>
+                {[
+                  { id: 'ALL' as FilterTab, label: 'Total', count: activeScopeReminders.length, color: '#4A99E9' },
+                  { id: 'COMPLETED' as FilterTab, label: 'Done', count: activeDoneCount, color: '#30D158' },
+                  { id: 'URGENT' as FilterTab, label: 'Urgent', count: activeUrgentCount, color: '#EC668C' },
+                  { id: 'FLAGGED' as FilterTab, label: 'Flagged', count: activeFlaggedCount, color: '#F3A85B' },
+                ].map(tile => {
+                  const isSelected = activeFilter === tile.id;
+                  return (
+                    <button
+                      key={tile.id}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(10);
+                        setActiveFilter(prev => (prev === tile.id ? 'ALL' : tile.id));
+                      }}
+                      style={{
+                        padding: '7px 2px',
+                        borderRadius: '10px',
+                        backgroundColor: isSelected ? hexToRgba(tile.color, 0.2) : hexToRgba(tile.color, 0.08),
+                        border: isSelected ? `1.5px solid ${tile.color}` : `1px solid ${hexToRgba(tile.color, 0.22)}`,
+                        textAlign: 'center',
+                        cursor: 'pointer',
+                        transition: 'all 0.14s ease',
+                      }}
+                    >
+                      <div className="tabular-nums" style={{ fontSize: '15px', fontWeight: 900, color: tile.color }}>{tile.count}</div>
+                      <div style={{ fontSize: '9px', fontWeight: 700, color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)', marginTop: '1px' }}>{tile.label}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
 
-          {/* Cyan Accent Progress Line */}
-          <div style={{ marginTop: '12px', marginBottom: '10px', height: '4px', borderRadius: '2px', backgroundColor: 'var(--pill-bg)', overflow: 'hidden' }}>
-            <div style={{ width: `${completionPct}%`, height: '100%', backgroundColor: '#00E5FF', borderRadius: '2px', transition: 'width 0.4s ease' }} />
+          {/* Accent Progress Line */}
+          <div style={{ marginTop: '12px', marginBottom: '10px', height: '5px', borderRadius: '3px', backgroundColor: 'var(--pill-bg)', overflow: 'hidden' }}>
+            <div style={{ width: `${completionPct}%`, height: '100%', backgroundColor: '#4A99E9', borderRadius: '3px', transition: 'width 0.4s ease' }} />
           </div>
 
-          {/* Sub Footer Row: Remaining count & Active Status */}
+          {/* Sub Footer Row: Remaining count & Overdue/Active Status */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '11px', color: 'var(--text-secondary)' }}>
-            <span style={{ fontWeight: 600 }}>
-              {activeRemainingCount}
+            <span style={{ fontWeight: 700 }}>
+              {activeRemainingCount} Open
             </span>
-            <span style={{ fontWeight: 800, color: 'var(--text-primary)' }}>
-              Active
+            <span style={{ fontWeight: 800, color: activeOverdueCount > 0 ? '#ED6C6C' : '#4A99E9' }}>
+              {activeOverdueCount > 0 ? `${activeOverdueCount} Overdue` : 'Active'}
             </span>
           </div>
-        </div>
-
-        {/* 2. iOS 18 Muted Pastel Bento Grid System */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, 1fr)',
-            gap: '10px',
-            marginBottom: '16px',
-          }}
-        >
-          {[
-            { id: 'TODAY', label: 'Today', count: todayReminders.length, color: '#4A99E9', icon: Calendar },
-            { id: 'SCHEDULED', label: 'Scheduled', count: scheduledReminders.length, color: '#ED6C6C', icon: Clock },
-            { id: 'ALL', label: 'All', count: reminders.filter(r => !r.completed).length, color: '#48484A', icon: Inbox },
-            { id: 'FLAGGED', label: 'Flagged', count: flaggedReminders.length, color: '#F3A85B', icon: Flag },
-            { id: 'URGENT', label: 'Urgent', count: urgentReminders.length, color: '#EC668C', icon: AlertCircle },
-            { id: 'COMPLETED', label: 'Completed', count: completedReminders.length, color: '#6C7B8A', icon: CheckCircle2 },
-          ].map(card => {
-            const isCardActive = activeFilter === card.id;
-            const IconComp = card.icon;
-            return (
-              <div
-                key={card.id}
-                onClick={() => {
-                  triggerHaptic(10);
-                  setActiveFilter(prev => prev === card.id ? 'ALL' : card.id as FilterTab);
-                }}
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: '20px',
-                  backgroundColor: isCardActive ? hexToRgba(card.color, 0.18) : 'var(--bg-card)',
-                  border: isCardActive ? `1.5px solid ${card.color}` : '1px solid var(--border-glass)',
-                  boxShadow: isCardActive ? `0 0 0 1px ${card.color}, 0 4px 12px rgba(0, 0, 0, 0.2)` : 'var(--shadow-card)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                  minHeight: '82px',
-                  transition: 'all 0.18s cubic-bezier(0.16, 1, 0.3, 1)',
-                  userSelect: 'none',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '10px',
-                      backgroundColor: card.color,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      color: '#FFFFFF',
-                      boxShadow: `0 2px 8px ${hexToRgba(card.color, 0.4)}`,
-                    }}
-                  >
-                    <IconComp size={16} strokeWidth={2.5} />
-                  </div>
-                  <span
-                    className="tabular-nums"
-                    style={{
-                      fontSize: '22px',
-                      fontWeight: 900,
-                      color: 'var(--text-primary)',
-                      lineHeight: 1,
-                    }}
-                  >
-                    {card.count}
-                  </span>
-                </div>
-                <span
-                  style={{
-                    fontSize: '13px',
-                    fontWeight: 800,
-                    color: isCardActive ? card.color : 'var(--text-secondary)',
-                    marginTop: '8px',
-                    letterSpacing: '-0.1px',
-                  }}
-                >
-                  {card.label}
-                </span>
-              </div>
-            );
-          })}
         </div>
 
         {/* Dynamic Interactive Planner Preset Grid with Drag-and-Drop Relocate & Move */}
@@ -842,14 +732,17 @@ export const PlannerScreen: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => triggerHaptic(10)}
+              onClick={() => {
+                triggerHaptic(10);
+                setShowFilterPanel(prev => !prev);
+              }}
               style={{
                 width: '36px',
                 height: '36px',
                 borderRadius: '12px',
-                backgroundColor: 'var(--pill-bg)',
-                border: '1px solid var(--border-glass)',
-                color: 'var(--text-primary)',
+                backgroundColor: (showFilterPanel || periodTab !== 'ALL' || sortBy !== 'RECENT') ? 'rgba(74, 153, 233, 0.2)' : 'var(--pill-bg)',
+                border: (showFilterPanel || periodTab !== 'ALL' || sortBy !== 'RECENT') ? '1px solid #4A99E9' : '1px solid var(--border-glass)',
+                color: (showFilterPanel || periodTab !== 'ALL' || sortBy !== 'RECENT') ? '#4A99E9' : 'var(--text-primary)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -875,7 +768,6 @@ export const PlannerScreen: React.FC = () => {
                 alignItems: 'center',
                 gap: '4px',
                 cursor: 'pointer',
-                boxShadow: '0 4px 12px rgba(108, 92, 231, 0.3)',
               }}
             >
               <Plus size={15} strokeWidth={3} />
@@ -883,6 +775,93 @@ export const PlannerScreen: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Expandable Period & Sort Filter Panel */}
+        {showFilterPanel && (
+          <div
+            className="glass-panel"
+            style={{
+              padding: '12px 14px',
+              borderRadius: '16px',
+              backgroundColor: 'var(--bg-card)',
+              border: '1px solid var(--border-glass)',
+              marginBottom: '12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Period
+              </span>
+              <div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap' }}>
+                {([
+                  { id: 'ALL', label: 'All' },
+                  { id: 'DAILY', label: 'Daily' },
+                  { id: 'WEEKLY', label: 'Weekly' },
+                  { id: 'MONTHLY', label: 'Monthly' },
+                  { id: 'YEARLY', label: 'Yearly' },
+                ] as const).map(p => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(8);
+                      setPeriodTab(p.id);
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '10px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      border: periodTab === p.id ? '1px solid #4A99E9' : '1px solid var(--border-glass)',
+                      backgroundColor: periodTab === p.id ? 'rgba(74, 153, 233, 0.18)' : 'var(--pill-bg)',
+                      color: periodTab === p.id ? '#4A99E9' : 'var(--text-secondary)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Sort
+              </span>
+              <div style={{ display: 'flex', gap: '5px' }}>
+                {([
+                  { id: 'RECENT', label: 'Recent' },
+                  { id: 'DUE', label: 'Due' },
+                  { id: 'PRIORITY', label: 'Priority' },
+                ] as const).map(s => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(8);
+                      setSortBy(s.id);
+                    }}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '10px',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      border: sortBy === s.id ? '1px solid #4A99E9' : '1px solid var(--border-glass)',
+                      backgroundColor: sortBy === s.id ? 'rgba(74, 153, 233, 0.18)' : 'var(--pill-bg)',
+                      color: sortBy === s.id ? '#4A99E9' : 'var(--text-secondary)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Expandable Search Bar with Mic Icon */}
         {(showSearchInput || searchQuery) && (
@@ -975,6 +954,7 @@ export const PlannerScreen: React.FC = () => {
             { id: 'FUN', label: 'Fun', icon: Sparkles },
             { id: 'SPORT', label: 'Sport', icon: Dumbbell },
             { id: 'BILLS', label: 'Bills', icon: Receipt },
+            { id: 'SAVINGS', label: 'Savings', icon: ShieldCheck },
             { id: 'WORK', label: 'Work', icon: Briefcase },
             { id: 'HEALTH', label: 'Health', icon: Heart },
           ].map(cat => {
@@ -1011,13 +991,13 @@ export const PlannerScreen: React.FC = () => {
 
 
 
-      {/* Quick Inline Todo Add Bar */}
+      {/* Quick Inline Todo Add Bar (with Time & Alert Toggle synced to Calendar) */}
       <form
         onSubmit={handleQuickInlineAdd}
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: '8px',
+          gap: '6px',
           padding: '6px 8px 6px 14px',
           borderRadius: '16px',
           backgroundColor: 'var(--bg-card)',
@@ -1026,7 +1006,7 @@ export const PlannerScreen: React.FC = () => {
           boxShadow: 'var(--shadow-card)',
         }}
       >
-        <Plus size={16} color="var(--text-secondary)" style={{ flexShrink: 0 }} />
+        <Plus size={16} color="#4A99E9" style={{ flexShrink: 0 }} />
         <input
           type="text"
           value={quickTaskTitle}
@@ -1035,6 +1015,7 @@ export const PlannerScreen: React.FC = () => {
           maxLength={150}
           style={{
             flex: 1,
+            minWidth: 0,
             background: 'transparent',
             border: 'none',
             outline: 'none',
@@ -1043,13 +1024,50 @@ export const PlannerScreen: React.FC = () => {
             fontFamily: 'inherit',
           }}
         />
+        <input
+          type="time"
+          value={quickTaskTime}
+          onChange={(e) => setQuickTaskTime(e.target.value)}
+          style={{
+            backgroundColor: 'var(--pill-bg)',
+            border: '1px solid var(--border-glass)',
+            borderRadius: '8px',
+            color: 'var(--text-secondary)',
+            fontSize: '11px',
+            fontWeight: 600,
+            padding: '4px 6px',
+            outline: 'none',
+            flexShrink: 0,
+          }}
+          title="Time"
+        />
+        <button
+          type="button"
+          onClick={() => setQuickTaskAlert(prev => !prev)}
+          style={{
+            width: '28px',
+            height: '28px',
+            borderRadius: '8px',
+            backgroundColor: quickTaskAlert ? 'rgba(74, 153, 233, 0.16)' : 'var(--pill-bg)',
+            border: quickTaskAlert ? '1px solid #4A99E9' : '1px solid var(--border-glass)',
+            color: quickTaskAlert ? '#4A99E9' : 'var(--text-muted)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+          title="Alert"
+        >
+          <Bell size={13} />
+        </button>
         <button
           type="submit"
           disabled={!quickTaskTitle.trim()}
           style={{
             padding: '6px 12px',
             borderRadius: '10px',
-            backgroundColor: quickTaskTitle.trim() ? pageAccent : 'var(--pill-bg)',
+            backgroundColor: quickTaskTitle.trim() ? '#4A99E9' : 'var(--pill-bg)',
             border: 'none',
             color: quickTaskTitle.trim() ? '#FFFFFF' : 'var(--text-muted)',
             fontSize: '11px',
@@ -1059,11 +1077,30 @@ export const PlannerScreen: React.FC = () => {
             alignItems: 'center',
             gap: '4px',
             transition: 'all 0.15s ease',
+            flexShrink: 0,
           }}
         >
           <span>Add</span>
         </button>
       </form>
+
+      {syncToast && (
+        <div
+          style={{
+            marginBottom: '10px',
+            padding: '8px 12px',
+            borderRadius: '12px',
+            backgroundColor: 'rgba(74, 153, 233, 0.16)',
+            border: '1px solid #4A99E9',
+            color: '#4A99E9',
+            fontSize: '12px',
+            fontWeight: 700,
+            textAlign: 'center',
+          }}
+        >
+          {syncToast}
+        </div>
+      )}
 
       {/* Reminders & Todo Checklist Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', padding: '0 2px' }}>
@@ -1135,29 +1172,32 @@ export const PlannerScreen: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
                     {/* Checkbox */}
-                    <div
+                    <button
+                      type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         triggerHaptic(12);
                         toggleReminder(r.id);
                       }}
                       style={{
-                        width: '20px',
-                        height: '20px',
-                        borderRadius: '6px',
+                        width: '22px',
+                        height: '22px',
+                        borderRadius: '7px',
                         backgroundColor: r.completed ? '#30D158' : 'transparent',
-                        border: r.completed ? 'none' : '1.5px solid var(--border-glass)',
+                        border: r.completed ? 'none' : '1.5px solid var(--text-muted)',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                         color: '#FFFFFF',
                         flexShrink: 0,
                         cursor: 'pointer',
+                        padding: 0,
                         transition: 'all 0.15s ease',
                       }}
+                      title="Toggle"
                     >
                       {r.completed && <Check size={13} strokeWidth={3} />}
-                    </div>
+                    </button>
 
                     {/* Title */}
                     <span
@@ -1333,6 +1373,66 @@ export const PlannerScreen: React.FC = () => {
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {/* Quick Sync to Apple Reminders (with iOS VALARM alert) */}
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        triggerHaptic(12);
+                        await shareToAppleReminders({
+                          title: r.title,
+                          notes: r.notes,
+                          dueDate: r.dueDate,
+                          dueTime: r.dueTime,
+                          alarmOffsetMinutes: r.alarmOffsetMinutes ?? 0,
+                        });
+                        setSyncToast('Synced');
+                        setTimeout(() => setSyncToast(null), 2000);
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: r.alertEnabled ? '#4A99E9' : 'var(--text-muted)',
+                        cursor: 'pointer',
+                        padding: '2px',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                      title="Reminders"
+                    >
+                      <Bell size={14} />
+                    </button>
+
+                    {/* Quick Sync to Apple Calendar (.ics with VALARM) */}
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        triggerHaptic(12);
+                        await syncToAppleCalendar({
+                          title: r.title,
+                          notes: r.notes,
+                          dueDate: r.dueDate,
+                          dueTime: r.dueTime,
+                          alarmOffsetMinutes: r.alarmOffsetMinutes ?? 15,
+                        });
+                        setSyncToast('Exported');
+                        setTimeout(() => setSyncToast(null), 2000);
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        color: 'var(--text-muted)',
+                        cursor: 'pointer',
+                        padding: '2px',
+                        display: 'flex',
+                        alignItems: 'center',
+                      }}
+                      title="Calendar"
+                    >
+                      <Calendar size={14} />
+                    </button>
+
                     {/* Quick Flag Button */}
                     <button
                       type="button"

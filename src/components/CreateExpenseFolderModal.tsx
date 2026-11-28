@@ -11,6 +11,8 @@ export const CreateExpenseFolderModal: React.FC = () => {
   const [budget, setBudget] = useState('300');
   const [daysCount, setDaysCount] = useState<number>(3);
   const [startDate, setStartDate] = useState(getTodayDateString());
+  const [membersInput, setMembersInput] = useState<string>('');
+  const [members, setMembers] = useState<string[]>([]);
 
   if (!isCreateExpenseFolderOpen) return null;
 
@@ -48,8 +50,11 @@ export const CreateExpenseFolderModal: React.FC = () => {
       endDate: computedEnd,
       status: 'Active',
       type: 'EXPENSE',
+      members: members.length > 0 ? members : undefined,
     });
 
+    setMembers([]);
+    setMembersInput('');
     setIsCreateExpenseFolderOpen(false);
   };
 
@@ -266,6 +271,94 @@ export const CreateExpenseFolderModal: React.FC = () => {
               outline: 'none',
             }}
           />
+        </div>
+
+        {/* Optional Group Members (Friends / Family) */}
+        <div>
+          <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+            Members
+          </label>
+          <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+            <input
+              type="text"
+              value={membersInput}
+              onChange={e => setMembersInput(e.target.value)}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  const clean = membersInput.trim().slice(0, 30);
+                  if (clean && !members.includes(clean)) {
+                    setMembers(prev => [...prev, clean]);
+                  }
+                  setMembersInput('');
+                }
+              }}
+              placeholder="Name"
+              style={{
+                flex: 1,
+                height: '38px',
+                padding: '0 12px',
+                borderRadius: '10px',
+                border: '1px solid var(--border-glass)',
+                backgroundColor: 'var(--pill-bg)',
+                color: 'var(--text-primary)',
+                fontSize: '13px',
+                outline: 'none',
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const clean = membersInput.trim().slice(0, 30);
+                if (clean && !members.includes(clean)) {
+                  setMembers(prev => [...prev, clean]);
+                }
+                setMembersInput('');
+              }}
+              style={{
+                padding: '0 14px',
+                borderRadius: '10px',
+                border: '1px solid var(--border-glass)',
+                backgroundColor: 'var(--pill-bg)',
+                color: 'var(--text-primary)',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Add
+            </button>
+          </div>
+          {members.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' }}>
+              {members.map(m => (
+                <span
+                  key={m}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '4px 8px',
+                    borderRadius: '8px',
+                    backgroundColor: 'var(--pill-bg)',
+                    border: '1px solid var(--border-glass)',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    color: 'var(--text-primary)',
+                  }}
+                >
+                  {m}
+                  <button
+                    type="button"
+                    onClick={() => setMembers(prev => prev.filter(x => x !== m))}
+                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: 0, display: 'flex' }}
+                  >
+                    <X size={11} />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Confirm Create Button */}

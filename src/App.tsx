@@ -15,7 +15,8 @@ import { CalendarScreen } from './screens/CalendarScreen';
 import { PlannerScreen } from './screens/PlannerScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
-import { CreditCard, PiggyBank, BarChart3, Calendar, Settings, CheckSquare, Wallet } from 'lucide-react';
+import { CreditCard, PiggyBank, BarChart3, Calendar, Settings, CheckSquare, Wallet, Plus } from 'lucide-react';
+import { QuickLogSheet } from './components/QuickLogSheet';
 
 import { requestPersistentStorage } from './services/storageService';
 import { CreateTripModal } from './components/CreateTripModal';
@@ -27,8 +28,24 @@ import { InstallPwaBanner } from './components/InstallPwaBanner';
 export type TabName = 'EXPENSES' | 'SAVINGS' | 'STATS' | 'PLANNER' | 'CALENDAR' | 'SETTINGS';
 
 export const AppContent: React.FC = () => {
-  const { pageColors } = useTheme();
+  const { pageColors, colorPacks, activePackId } = useTheme();
   const [activeTab, setActiveTab] = useState<TabName>('EXPENSES');
+  const [isQuickLogOpen, setIsQuickLogOpen] = useState<boolean>(false);
+  const [quickLogDate, setQuickLogDate] = useState<string | undefined>(undefined);
+
+  // Global Keyboard Shortcut: 'N' opens QuickLogSheet
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const activeEl = document.activeElement;
+      const isInput = activeEl?.tagName === 'INPUT' || activeEl?.tagName === 'TEXTAREA';
+      if (!isInput && (e.key === 'n' || e.key === 'N')) {
+        e.preventDefault();
+        setIsQuickLogOpen(true);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   // Request Web Persistent Storage permission to prevent browser auto-cleaning cache
   useEffect(() => {
@@ -37,17 +54,23 @@ export const AppContent: React.FC = () => {
 
   // Dynamically inject custom theme color into CSS Root Variables when switching tabs or changing colors
   useEffect(() => {
-    const currentColor = pageColors[activeTab as keyof typeof pageColors] || '#6C5CE7';
+    const activePack = colorPacks.find(p => p.id === activePackId) || colorPacks[0];
+    const currentColor =
+      activeTab === 'EXPENSES'
+        ? pageColors.EXPENSES || activePack.expensesColor
+        : activeTab === 'SAVINGS'
+          ? pageColors.SAVING || activePack.savingColor
+          : activePack.accent;
+
     document.documentElement.style.setProperty('--accent', currentColor);
-    document.documentElement.style.setProperty('--accent-glow', `${currentColor}4D`);
     document.documentElement.style.setProperty('--accent-light', currentColor);
 
     if (activeTab === 'SAVINGS') {
       document.documentElement.style.setProperty('--accent-success', currentColor);
     } else {
-      document.documentElement.style.setProperty('--accent-success', pageColors.SAVING || '#00E676');
+      document.documentElement.style.setProperty('--accent-success', pageColors.SAVING || '#30D158');
     }
-  }, [activeTab, pageColors]);
+  }, [activeTab, pageColors, colorPacks, activePackId]);
 
   return (
     <div
@@ -66,7 +89,7 @@ export const AppContent: React.FC = () => {
       <AtmosphericBackground />
 
       {/* Universal Header */}
-      <Header />
+      <Header onOpenSettings={() => setActiveTab('SETTINGS')} activeTab={activeTab} />
 
       {/* Add to Home Screen Instructions Banner */}
       <InstallPwaBanner />
@@ -77,11 +100,26 @@ export const AppContent: React.FC = () => {
         {activeTab === 'SAVINGS' && <SavingsScreen onSwitchTab={setActiveTab} />}
         {activeTab === 'STATS' && <StatsScreen />}
         {activeTab === 'PLANNER' && <PlannerScreen />}
-        {activeTab === 'CALENDAR' && <CalendarScreen />}
+        {activeTab === 'CALENDAR' && (
+          <CalendarScreen
+            onQuickLog={(dateStr) => {
+              setQuickLogDate(dateStr);
+              setIsQuickLogOpen(true);
+            }}
+          />
+        )}
         {activeTab === 'SETTINGS' && <SettingsScreen />}
       </main>
 
       {/* Dedicated Modals */}
+      <QuickLogSheet
+        isOpen={isQuickLogOpen}
+        onClose={() => {
+          setIsQuickLogOpen(false);
+          setQuickLogDate(undefined);
+        }}
+        initialDate={quickLogDate}
+      />
       <AddExpenseModal />
       <AddSavingModal />
       <AddReminderModal />
@@ -92,63 +130,103 @@ export const AppContent: React.FC = () => {
       <CreateSavingFolderModal />
       <EditTripModal />
 
-      {/* Modern Floating Dock Bottom Navigation Bar (Wider for iPhone touch targets) */}
+      {/* Native iOS 18 Split Floating Dock (4-Tab Matte Pill + Detached Quick-Log Squircle) */}
       <nav
         style={{
           position: 'fixed',
           bottom: '16px',
           left: '50%',
           transform: 'translateX(-50%)',
-          width: 'calc(100% - 20px)',
-          maxWidth: '480px',
-          height: '62px',
-          backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-glass)',
-          borderRadius: '22px',
-          boxShadow: 'var(--shadow-card)',
+          width: 'calc(100% - 32px)',
+          maxWidth: '430px',
           display: 'flex',
-          justifyContent: 'space-around',
           alignItems: 'center',
-          padding: '0 8px',
+          gap: '10px',
           zIndex: 40,
         }}
       >
-        {[
-          { id: 'EXPENSES', label: 'Wallet', icon: Wallet },
-          { id: 'STATS', label: 'Stats', icon: BarChart3 },
-          { id: 'CALENDAR', label: 'Calendar', icon: Calendar },
-          { id: 'PLANNER', label: 'Todo', icon: CheckSquare },
-          { id: 'SETTINGS', label: 'Settings', icon: Settings },
-        ].map(tab => {
-          const isActive = activeTab === tab.id;
-          const Icon = tab.icon;
+        {/* Left: 4-Tab Matte Pill */}
+        <div
+          style={{
+            flex: 1,
+            height: '60px',
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-glass)',
+            borderRadius: '20px',
+            boxShadow: 'var(--shadow-card)',
+            display: 'flex',
+            alignItems: 'center',
+            padding: '5px',
+            gap: '3px',
+          }}
+        >
+          {[
+            { id: 'EXPENSES', label: 'Wallet', icon: Wallet },
+            { id: 'STATS', label: 'Stats', icon: BarChart3 },
+            { id: 'CALENDAR', label: 'Calendar', icon: Calendar },
+            { id: 'PLANNER', label: 'Todo', icon: CheckSquare },
+          ].map(tab => {
+            const isActive = activeTab === tab.id;
+            const Icon = tab.icon;
 
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as TabName)}
-              style={{
-                background: isActive ? 'var(--pill-hover)' : 'transparent',
-                border: isActive ? '1px solid var(--border-glass)' : '1px solid transparent',
-                borderRadius: '14px',
-                padding: '7px 12px',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '3px',
-                color: isActive ? 'var(--accent-light)' : 'var(--text-muted)',
-                cursor: 'pointer',
-                transition: 'all 0.15s cubic-bezier(0.16, 1, 0.3, 1)',
-                flex: 1,
-              }}
-            >
-              <Icon size={19} />
-              <span style={{ fontSize: '11px', fontWeight: isActive ? 700 : 500, whiteSpace: 'nowrap', letterSpacing: '-0.01em' }}>
-                {tab.label}
-              </span>
-            </button>
-          );
-        })}
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id as TabName)}
+                style={{
+                  background: isActive ? 'rgba(74, 153, 233, 0.14)' : 'transparent',
+                  border: 'none',
+                  borderRadius: '14px',
+                  height: '100%',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '2px',
+                  color: isActive ? '#4A99E9' : 'var(--text-muted)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s cubic-bezier(0.16, 1, 0.3, 1)',
+                  flex: 1,
+                }}
+              >
+                <Icon size={18} strokeWidth={isActive ? 2.3 : 1.8} />
+                <span style={{ fontSize: '11px', fontWeight: isActive ? 700 : 500, whiteSpace: 'nowrap', letterSpacing: '-0.01em' }}>
+                  {tab.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right: Detached Log Squircle */}
+        <button
+          type="button"
+          onClick={() => setIsQuickLogOpen(true)}
+          title="Log (N)"
+          style={{
+            width: '60px',
+            height: '60px',
+            backgroundColor: '#4A99E9',
+            border: '1px solid rgba(255, 255, 255, 0.15)',
+            borderRadius: '20px',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '2px',
+            color: '#FFFFFF',
+            cursor: 'pointer',
+            transition: 'all 0.15s cubic-bezier(0.16, 1, 0.3, 1)',
+            boxShadow: '0 4px 14px rgba(74, 153, 233, 0.35)',
+            flexShrink: 0,
+          }}
+        >
+          <Plus size={22} strokeWidth={2.6} />
+          <span style={{ fontSize: '10px', fontWeight: 700, whiteSpace: 'nowrap', letterSpacing: '-0.01em' }}>
+            Log
+          </span>
+        </button>
       </nav>
     </div>
   );

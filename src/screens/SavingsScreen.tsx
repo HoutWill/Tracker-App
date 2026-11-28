@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
 import { useTheme, hexToRgba } from '../context/ThemeContext';
-import { ExpenseCard } from '../components/ExpenseCard';
-import { FilterControlBar } from '../components/FilterControlBar';
 import { TripFolderBar } from '../components/TripFolderBar';
 import { ArtPresetGrid } from '../components/ArtPresetGrid';
+import { WalletBentoSwitch } from '../components/WalletBentoSwitch';
+import { WalletCustomizeControl, useWalletWidgets } from '../components/WalletCustomizeModal';
+import { ExpenseCard } from '../components/ExpenseCard';
+import { FilterControlBar } from '../components/FilterControlBar';
 import { CategoryIconRenderer } from '../components/CategoryIconRenderer';
 import { BootstrapIcon } from '../components/BootstrapIcon';
 import { SAVING_QUICK_PRESETS } from '../constants/presets';
@@ -25,6 +27,7 @@ interface SavingsScreenProps {
 export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => {
   const { pageColors } = useTheme();
   const pageAccent = pageColors?.SAVING || '#00B894';
+  const { widgets, toggleWidget } = useWalletWidgets();
 
   const {
     expenses,
@@ -107,7 +110,7 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
   const savingCategories = categories.filter(c => c.type === 'SAVING' || c.id.startsWith('cat-saving'));
 
   useEffect(() => {
-    const list = StorageService.getPresetsList('SAVING', SAVING_QUICK_PRESETS);
+    const list = StorageService.getPresetsList('SAVING', []);
     setPresetsList(list);
     if (savingCategories.length > 0) {
       setNewPresetCategory(savingCategories[0].id);
@@ -127,6 +130,11 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
   // Monthly savings (strictly scoped to selectedMonth so savings reset each month on the 1st in Cambodia UTC+7)
   const monthSavingItems = rawSavingItems.filter(e => e.date.startsWith(selectedMonth));
   const monthSavingUSD = monthSavingItems.reduce((sum, e) => sum + e.amount, 0);
+
+  // Monthly expenses total for the paired Bento tile
+  const monthSpendUSD = expenses
+    .filter(e => (e.type === 'EXPENSE' || (!e.type && !e.categoryId.startsWith('cat-saving') && e.categoryId !== 'cat-income')) && e.date.startsWith(selectedMonth))
+    .reduce((sum, e) => sum + e.amount, 0);
 
   // Saved amount shown in the hero card (either single filtered date or selected active month)
   const displaySavingUSD = selectedDateFilter
@@ -281,73 +289,23 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
 
 
   return (
-    <div style={{ padding: '16px', paddingBottom: '90px' }}>
+    <div style={{ padding: '12px 14px', paddingBottom: '96px' }}>
 
-      {/* Top Segmented Mode Switcher with Category Color Identity & Live Metrics */}
-      <div
-        className="glass-panel"
-        style={{
-          display: 'flex',
-          padding: '4px',
-          borderRadius: '16px',
-          marginBottom: '16px',
-          backgroundColor: 'var(--pill-bg)',
-          border: '1px solid var(--border-glass)',
-          boxShadow: '0 4px 14px rgba(0, 0, 0, 0.15)',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => onSwitchTab?.('EXPENSES')}
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            padding: '10px 12px',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: 'transparent',
-            color: 'var(--text-secondary)',
-            fontWeight: 600,
-            fontSize: '13px',
-            cursor: 'pointer',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-          }}
-        >
-          <Wallet size={16} />
-          <span>Wallet</span>
-        </button>
+      {/* Top 2-Column Bento Balance Switcher: Expenses | Savings */}
+      <WalletBentoSwitch
+        activeTab="SAVINGS"
+        onSwitchTab={onSwitchTab}
+        expensesTotalUSD={monthSpendUSD}
+        savingsTotalUSD={monthSavingUSD}
+        currency={currency}
+        hideBalances={hideBalances}
+      />
 
-        <button
-          type="button"
-          onClick={() => onSwitchTab?.('SAVINGS')}
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            padding: '10px 12px',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: '#30D158',
-            color: '#FFFFFF',
-            fontWeight: 800,
-            fontSize: '13px',
-            cursor: 'pointer',
-            boxShadow: '0 3px 10px rgba(48, 209, 88, 0.4)',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-            transform: 'scale(1.01)',
-          }}
-        >
-          <PiggyBank size={16} />
-          <span>Savings</span>
-        </button>
-      </div>
+      {/* User-Customizable Display Controls */}
+      <WalletCustomizeControl widgets={widgets} onToggleWidget={toggleWidget} />
 
       {/* 1. Monthly / Period Overview Hero Bento Card */}
+      {widgets.overview && (
       <div
         className="glass-panel"
         style={{
@@ -581,112 +539,7 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
           </span>
         </div>
       </div>
-
-      {/* 2. iOS 18 Muted Pastel Bento Grid: Pacing & Growth */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-        {/* Bento Tile 1: Pacing */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-glass)',
-            borderRadius: '20px',
-            padding: '14px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(48, 209, 88, 0.15)',
-                  border: '1px solid rgba(48, 209, 88, 0.3)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <BootstrapIcon name="speedometer2" size={15} color="#30D158" />
-              </div>
-              <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>Pacing</span>
-            </div>
-          </div>
-          <div style={{ marginTop: '10px' }}>
-            <div
-              className="tabular-nums"
-              style={{
-                fontSize: '22px',
-                fontWeight: 900,
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.5px',
-                lineHeight: 1.1,
-                filter: hideBalances ? 'blur(6px)' : 'none',
-                transition: 'filter 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                userSelect: hideBalances ? 'none' : 'auto',
-              }}
-            >
-              {formatCurrency(dailySavingsPaceUSD, currency)}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
-              Daily
-            </div>
-          </div>
-        </div>
-
-        {/* Bento Tile 2: Growth */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-glass)',
-            borderRadius: '20px',
-            padding: '14px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(243, 168, 91, 0.15)',
-                  border: '1px solid rgba(243, 168, 91, 0.3)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <BootstrapIcon name="graph-up-arrow" size={14} color="#F3A85B" />
-              </div>
-              <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>Growth</span>
-            </div>
-          </div>
-          <div style={{ marginTop: '10px' }}>
-            <div
-              className="tabular-nums"
-              style={{
-                fontSize: '22px',
-                fontWeight: 900,
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.5px',
-                lineHeight: 1.1,
-              }}
-            >
-              {goalProgressPct}%
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
-              {daysRemaining}d
-            </div>
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* Edit Savings Goal Modal */}
       {isEditingGoal && (
@@ -947,9 +800,10 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
       )}
 
       {/* Saving Folder Vault & Target Organizer Bar */}
-      <TripFolderBar type="SAVING" selectedMonth={selectedMonth} />
+      {widgets.folders && <TripFolderBar type="SAVING" selectedMonth={selectedMonth} />}
 
-      {/* Futuristic 3D Neo-Glass Art Preset Grid */}
+      {/* User-Customizable Shortcuts */}
+      {widgets.shortcuts && (
       <ArtPresetGrid
         presetsList={presetsList}
         currency={currency}
@@ -960,6 +814,7 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
         onReorderPresets={handleReorderPresets}
         colorOffset={1}
       />
+      )}
 
       {/* Add New Savings Preset Modal */}
       {isCreatingPreset && (
@@ -1467,76 +1322,67 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
         </div>
       )}
 
-      {/* Database Header & Filter Control Bar */}
-      <div style={{ marginBottom: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-            <Layers size={16} style={{ color: pageAccent }} />
-            <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-primary)', letterSpacing: '-0.1px' }}>Records</h3>
+      {/* Primary Add Saving Action */}
+      <button
+        type="button"
+        onClick={() => setIsAddSavingOpen(true)}
+        style={{
+          width: '100%',
+          height: '48px',
+          borderRadius: '16px',
+          border: 'none',
+          backgroundColor: '#30D158',
+          color: '#FFFFFF',
+          fontSize: '15px',
+          fontWeight: 700,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          cursor: 'pointer',
+          marginTop: '4px',
+          marginBottom: widgets.records ? '16px' : '0px',
+        }}
+      >
+        <Plus size={18} strokeWidth={2.5} />
+        <span>Save</span>
+      </button>
+
+      {/* Optional User-Toggled Records Section */}
+      {widgets.records && (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+            <Layers size={18} color="#30D158" />
+            <h3 style={{ fontSize: '16px', fontWeight: 800 }}>Records</h3>
             <span
+              className="tabular-nums"
               style={{
-                fontSize: '10px',
-                fontWeight: 600,
+                fontSize: '11px',
+                fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: '6px',
-                backgroundColor: 'var(--pill-bg)',
-                color: 'var(--text-secondary)',
-                border: '1px solid var(--border-glass)',
+                backgroundColor: 'rgba(48, 209, 88, 0.16)',
+                color: '#30D158',
               }}
             >
               {filteredSavingItems.length}
             </span>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setIsAddSavingOpen(true)}
-            style={{
-              padding: '6px 14px',
-              borderRadius: '10px',
-              border: 'none',
-              backgroundColor: 'var(--accent-success)',
-              color: '#FFFFFF',
-              fontSize: '12px',
-              fontWeight: 800,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              cursor: 'pointer',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
-            }}
-          >
-            <Plus size={14} color="#FFFFFF" />
-            <span>Add</span>
-          </button>
-        </div>
-
-        <FilterControlBar screenType="SAVING" />
-      </div>
-
-      {/* Savings List */}
-      <div>
-        {filteredSavingItems.length > 0 ? (
-          filteredSavingItems.map(item => (
-            <ExpenseCard key={item.id} item={item} onPress={() => setSelectedExpenseForEdit(item)} />
-          ))
-        ) : (
-          <div
-            className="glass-panel"
-            style={{
-              padding: '36px',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <SearchX size={36} color="var(--text-muted)" />
-            <h4 style={{ fontSize: '16px', fontWeight: 700 }}>Empty</h4>
+          <FilterControlBar screenType="SAVING" />
+          <div style={{ marginTop: '10px' }}>
+            {filteredSavingItems.length > 0 ? (
+              filteredSavingItems.map(item => (
+                <ExpenseCard key={item.id} item={item} onPress={() => setSelectedExpenseForEdit(item)} />
+              ))
+            ) : (
+              <div className="glass-panel" style={{ padding: '32px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                <SearchX size={32} color="var(--text-muted)" />
+                <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-muted)' }}>Empty</h4>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

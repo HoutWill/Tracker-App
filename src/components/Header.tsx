@@ -1,33 +1,31 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useTheme } from '../context/ThemeContext';
 import { useExpenses } from '../context/ExpenseContext';
-import { AuthModal, UserAccount } from './AuthModal';
-import { ShieldCheck, Sun, Moon, User } from 'lucide-react';
+import { Sun, Moon, Settings } from 'lucide-react';
 
-export const Header: React.FC = () => {
+interface HeaderProps {
+  onOpenSettings?: () => void;
+  activeTab?: string;
+}
+
+export const Header: React.FC<HeaderProps> = ({ onOpenSettings, activeTab }) => {
   const { isDark, toggleTheme } = useTheme();
   const { currency, setCurrency } = useExpenses();
 
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('user_account');
-      if (saved) setUserAccount(JSON.parse(saved));
-    } catch (e) {}
-  }, []);
-
-  const handleLogout = () => {
-    localStorage.removeItem('user_account');
-    localStorage.removeItem('auth_token');
-    localStorage.removeItem('guest_device_id');
-    setUserAccount(null);
-    window.location.reload();
-  };
-
   const toggleCurrency = () => {
     setCurrency(currency === 'USD' ? 'KHR' : 'USD');
+  };
+
+  const getTitle = () => {
+    switch (activeTab) {
+      case 'EXPENSES': return 'Wallet';
+      case 'SAVINGS': return 'Savings';
+      case 'STATS': return 'Stats';
+      case 'CALENDAR': return 'Calendar';
+      case 'PLANNER': return 'Todo';
+      case 'SETTINGS': return 'Settings';
+      default: return 'Wallet';
+    }
   };
 
   return (
@@ -36,37 +34,32 @@ export const Header: React.FC = () => {
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        height: '56px',
+        height: '52px',
         padding: '0 16px',
         borderBottom: '1px solid var(--border-glass)',
         backgroundColor: 'var(--bg-card)',
         position: 'sticky',
         top: 0,
         zIndex: 50,
-        boxShadow: '0 2px 12px rgba(0, 0, 0, 0.06)',
       }}
     >
-      {/* Left Brand Identifier */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <img
-          src="/logo.jpg"
-          alt="PiTrack Logo"
+      {/* Left Dynamic 1-Word View Title (iOS 18 Native Style) */}
+      <div style={{ display: 'flex', alignItems: 'center' }}>
+        <h1
           style={{
-            width: '32px',
-            height: '32px',
-            borderRadius: '9px',
-            objectFit: 'cover',
-            display: 'block',
-            boxShadow: '0 2px 8px rgba(0, 0, 0, 0.12)',
+            fontSize: '22px',
+            fontWeight: 700,
+            letterSpacing: '-0.02em',
+            margin: 0,
+            color: 'var(--text-primary)',
           }}
-        />
-        <h1 style={{ fontSize: '16px', fontWeight: 800, letterSpacing: '-0.3px', margin: 0, color: 'var(--text-primary)' }}>
-          PiTrack
+        >
+          {getTitle()}
         </h1>
       </div>
 
       {/* Right Control Action Pills */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         {/* Currency Switcher Pill */}
         <button
           type="button"
@@ -79,7 +72,7 @@ export const Header: React.FC = () => {
             border: '1px solid var(--border-glass)',
             color: 'var(--text-primary)',
             fontSize: '12px',
-            fontWeight: 800,
+            fontWeight: 700,
             display: 'inline-flex',
             alignItems: 'center',
             gap: '4px',
@@ -88,7 +81,7 @@ export const Header: React.FC = () => {
           }}
           title="Switch Currency (USD / KHR)"
         >
-          <span style={{ color: currency === 'USD' ? '#4A99E9' : '#30D158', fontWeight: 900 }}>
+          <span style={{ color: currency === 'USD' ? '#4A99E9' : '#30D158', fontWeight: 800 }}>
             {currency === 'USD' ? '$' : '៛'}
           </span>
           <span>{currency === 'USD' ? 'USD' : 'KHR'}</span>
@@ -117,44 +110,29 @@ export const Header: React.FC = () => {
           {isDark ? <Sun size={15} color="#F3A85B" /> : <Moon size={15} color="#4A99E9" />}
         </button>
 
-        {/* Account Link / Login Pill */}
+        {/* Settings Button */}
         <button
           type="button"
-          onClick={() => setIsAuthModalOpen(!isAuthModalOpen)}
+          onClick={onOpenSettings}
           style={{
+            width: '32px',
             height: '32px',
-            padding: '0 10px',
+            padding: 0,
             borderRadius: '10px',
-            border: userAccount ? '1px solid rgba(48, 209, 88, 0.4)' : '1px solid var(--border-glass)',
-            backgroundColor: userAccount ? 'rgba(48, 209, 88, 0.12)' : 'var(--pill-bg)',
-            color: userAccount ? '#30D158' : 'var(--text-primary)',
-            fontSize: '12px',
-            fontWeight: 800,
-            display: 'inline-flex',
+            backgroundColor: activeTab === 'SETTINGS' ? 'rgba(74, 153, 233, 0.16)' : 'var(--pill-bg)',
+            border: activeTab === 'SETTINGS' ? '1px solid #4A99E9' : '1px solid var(--border-glass)',
+            color: activeTab === 'SETTINGS' ? '#4A99E9' : 'var(--text-primary)',
+            display: 'flex',
             alignItems: 'center',
-            gap: '5px',
+            justifyContent: 'center',
             cursor: 'pointer',
             transition: 'all 0.15s ease',
           }}
-          title={userAccount ? `Logged in as ${userAccount.name}` : 'Login / Link Account'}
+          title="Settings"
         >
-          {userAccount ? <ShieldCheck size={14} color="#30D158" /> : <User size={14} />}
-          <span>{userAccount ? userAccount.name.split(' ')[0] : 'Account'}</span>
+          <Settings size={15} color={activeTab === 'SETTINGS' ? '#4A99E9' : '#6C7B8A'} />
         </button>
       </div>
-
-      {/* Account Top-Right Dropdown Popover */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        currentUser={userAccount}
-        onAuthSuccess={u => {
-          setUserAccount(u);
-          window.location.reload();
-        }}
-        onLogout={handleLogout}
-        isPopover={true}
-      />
     </header>
   );
 };

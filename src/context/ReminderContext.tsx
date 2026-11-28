@@ -1,8 +1,52 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { ReminderItem } from '../types';
 import { StorageService, getTodayDateString, getNowTimeString, getReminderDueTimestamp } from '../services/storageService';
 import { playAlertChime, triggerHaptic } from '../services/soundService';
 import { Bell, CheckCircle2, X } from 'lucide-react';
+
+const getNumericNotificationId = (id: string): number => {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash) || 1;
+};
+
+const scheduleNativeAlert = async (reminder: ReminderItem) => {
+  try {
+    if (!Capacitor.isNativePlatform() || reminder.completed) return;
+    const perm = await LocalNotifications.requestPermissions();
+    if (perm.display !== 'granted') return;
+
+    const dueMs = getReminderDueTimestamp(reminder);
+    if (isNaN(dueMs)) return;
+    const offsetMs = (reminder.alarmOffsetMinutes ?? 0) * 60 * 1000;
+    const fireAt = new Date(Math.max(Date.now() + 2000, dueMs - offsetMs));
+    if (dueMs < Date.now() - 60000) return;
+
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: getNumericNotificationId(reminder.id),
+          title: reminder.title,
+          body: reminder.notes || `${reminder.dueDate}${reminder.dueTime ? ` · ${reminder.dueTime}` : ''}`,
+          schedule: { at: fireAt },
+        },
+      ],
+    });
+  } catch (e) {
+    // Graceful no-op on non-native web browsers
+  }
+};
+
+const cancelNativeAlert = async (id: string) => {
+  try {
+    if (!Capacitor.isNativePlatform()) return;
+    await LocalNotifications.cancel({ notifications: [{ id: getNumericNotificationId(id) }] });
+  } catch (e) {}
+};
 
 interface ReminderContextType {
   reminders: ReminderItem[];
@@ -147,6 +191,7 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const updated = [newReminder, ...reminders];
     setReminders(updated);
     StorageService.saveReminders(updated);
+    scheduleNativeAlert(newReminder);
 
     // Auto-prompt notification permission if not yet requested
     if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
@@ -172,6 +217,11 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     setReminders(updated);
     StorageService.saveReminders(updated);
+    const target = updated.find(r => r.id === cleanId);
+    if (target) {
+      if (target.completed) cancelNativeAlert(cleanId);
+      else scheduleNativeAlert(target);
+    }
   };
 
   const updateReminder = (id: string, fields: Partial<ReminderItem>) => {
@@ -202,6 +252,11 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
     setReminders(updated);
     StorageService.saveReminders(updated);
+    const target = updated.find(r => r.id === cleanId);
+    if (target) {
+      if (target.completed) cancelNativeAlert(cleanId);
+      else scheduleNativeAlert(target);
+    }
   };
 
   const deleteReminder = (id: string) => {
@@ -210,6 +265,7 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const updated = reminders.filter(r => r.id !== cleanId);
     setReminders(updated);
     StorageService.saveReminders(updated);
+    cancelNativeAlert(cleanId);
     setActiveAlarmQueue(prev => prev.filter(r => r.id !== cleanId));
   };
 
@@ -325,12 +381,12 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             width: 'calc(100% - 32px)',
             maxWidth: '420px',
             zIndex: 99999,
-            backgroundColor: '#0B131E',
+            backgroundColor: 'var(--bg-card)',
             border: '1.5px solid #EC668C',
             borderRadius: '20px',
             padding: '16px',
-            boxShadow: '0 10px 30px rgba(236, 102, 140, 0.4), 0 4px 14px rgba(0,0,0,0.5)',
-            color: '#FFFFFF',
+            boxShadow: 'var(--shadow-card)',
+            color: 'var(--text-primary)',
             animation: 'slideDown 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
           }}
         >
@@ -368,12 +424,12 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             </button>
           </div>
 
-          <h4 style={{ fontSize: '16px', fontWeight: 900, margin: '0 0 4px 0', color: '#FFFFFF', letterSpacing: '-0.2px' }}>
+          <h4 style={{ fontSize: '16px', fontWeight: 900, margin: '0 0 4px 0', color: 'var(--text-primary)', letterSpacing: '-0.2px' }}>
             {activeAlarmReminder.title}
           </h4>
 
           {activeAlarmReminder.notes && (
-            <p style={{ fontSize: '12px', color: 'rgba(255, 255, 255, 0.7)', margin: '0 0 12px 0', lineHeight: 1.4 }}>
+            <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '0 0 12px 0', lineHeight: 1.4 }}>
               {activeAlarmReminder.notes.replace(/<[^>]*>/g, '')}
             </p>
           )}
@@ -391,7 +447,7 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 padding: '10px',
                 borderRadius: '12px',
                 backgroundColor: '#30D158',
-                color: '#141416',
+                color: '#FFFFFF',
                 border: 'none',
                 fontWeight: 800,
                 fontSize: '13px',
@@ -400,7 +456,6 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '6px',
-                boxShadow: '0 3px 10px rgba(48, 209, 88, 0.4)',
               }}
             >
               <CheckCircle2 size={15} />
@@ -413,9 +468,9 @@ export const ReminderProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               style={{
                 padding: '10px 16px',
                 borderRadius: '12px',
-                backgroundColor: 'rgba(255, 255, 255, 0.1)',
-                color: '#FFFFFF',
-                border: '1px solid rgba(255, 255, 255, 0.15)',
+                backgroundColor: 'var(--pill-bg)',
+                color: 'var(--text-primary)',
+                border: '1px solid var(--border-glass)',
                 fontWeight: 700,
                 fontSize: '12px',
                 cursor: 'pointer',

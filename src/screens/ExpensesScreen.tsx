@@ -1,16 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
 import { useTheme, hexToRgba } from '../context/ThemeContext';
-import { ExpenseCard } from '../components/ExpenseCard';
-import { FilterControlBar } from '../components/FilterControlBar';
 import { TripFolderBar } from '../components/TripFolderBar';
 import { ArtPresetGrid } from '../components/ArtPresetGrid';
+import { WalletBentoSwitch } from '../components/WalletBentoSwitch';
+import { WalletCustomizeControl, useWalletWidgets } from '../components/WalletCustomizeModal';
+import { ExpenseCard } from '../components/ExpenseCard';
+import { FilterControlBar } from '../components/FilterControlBar';
 import { CategoryIconRenderer } from '../components/CategoryIconRenderer';
 import { BootstrapIcon } from '../components/BootstrapIcon';
 import { EXPENSE_QUICK_PRESETS } from '../constants/presets';
 import { formatCurrency, StorageService, getTodayDateString, getStartOfWeekDateString, getEndOfWeekDateString, formatCleanDate } from '../services/storageService';
 import { PaymentMethod, QuickPreset, BudgetPeriod } from '../types';
-import { Plus, Zap, TrendingUp, Filter, CheckCircle2, Layers, SearchX, X, Check, ArrowDownRight, Trash2, Target, Edit3, CreditCard, PiggyBank, Calendar, ChevronDown, ChevronLeft, ChevronRight, Hash, Award, Eye, EyeOff, Wallet } from 'lucide-react';
+import { Plus, Zap, TrendingUp, Filter, CheckCircle2, Layers, SearchX, X, Check, ArrowDownRight, Trash2, Target, Edit3, CreditCard, PiggyBank, Calendar, ChevronDown, ChevronLeft, ChevronRight, Hash, Award, Eye, EyeOff, Wallet, Activity } from 'lucide-react';
 
 const PRESET_ICONS = [
   'receipt', 'laptop', 'coffee', 'utensils', 'car', 'shopping-cart',
@@ -27,6 +29,7 @@ interface ExpensesScreenProps {
 export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) => {
   const { pageColors } = useTheme();
   const pageAccent = pageColors?.EXPENSES || '#6C5CE7';
+  const { widgets, toggleWidget } = useWalletWidgets();
 
   const {
     expenses,
@@ -111,7 +114,7 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
   const expenseCategories = categories.filter(c => c.type !== 'SAVING' && c.type !== 'INCOME' && !c.id.startsWith('cat-saving'));
 
   useEffect(() => {
-    const list = StorageService.getPresetsList('EXPENSE', EXPENSE_QUICK_PRESETS);
+    const list = StorageService.getPresetsList('EXPENSE', []);
     setPresetsList(list);
     if (expenseCategories.length > 0) {
       setNewPresetCategory(expenseCategories[0].id);
@@ -132,6 +135,11 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
   const monthExpenseItems = rawExpenseItems.filter(e => e.date.startsWith(selectedMonth));
   const monthSpendUSD = monthExpenseItems.reduce((sum, e) => sum + e.amount, 0);
 
+  // Monthly savings total for the paired Bento tile
+  const monthSavingUSD = expenses
+    .filter(e => (e.type === 'SAVING' || e.categoryId.startsWith('cat-saving')) && e.date.startsWith(selectedMonth))
+    .reduce((sum, e) => sum + e.amount, 0);
+
   // Spending shown in the hero card (either single filtered date or selected active month)
   const displaySpendUSD = selectedDateFilter
     ? expenseItems.reduce((sum, e) => sum + e.amount, 0)
@@ -142,13 +150,30 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
   const remainingBudgetUSD = Math.max(0, currentBudget - displaySpendUSD);
   const budgetProgress = Math.min(100, Math.round((displaySpendUSD / currentBudget) * 100));
 
-  // Allowance & Pacing calculation (Cambodia UTC+7)
+  // Real Financial Pacing & Allowance calculation (Cambodia UTC+7)
   const [todayY, todayM, todayD] = getTodayDateString().split('-').map(Number);
   const daysInMonth = new Date(todayY, todayM, 0).getDate();
   const daysRemaining = isCurrentMonth ? Math.max(1, daysInMonth - todayD + 1) : 1;
-  const dailyAllowanceUSD = isCurrentMonth && remainingBudgetUSD > 0
-    ? remainingBudgetUSD / daysRemaining
-    : (isCurrentMonth ? 0 : Math.max(0, currentBudget - displaySpendUSD) / daysInMonth);
+  const daysElapsed = isCurrentMonth ? Math.max(1, todayD) : daysInMonth;
+
+  // 1. True Daily Allowance (handles surplus and deficit states cleanly)
+  const isOverBudget = displaySpendUSD > currentBudget;
+  const budgetDeficitUSD = isOverBudget ? displaySpendUSD - currentBudget : 0;
+  const dailyAllowanceUSD = isCurrentMonth
+    ? (isOverBudget ? budgetDeficitUSD / daysElapsed : remainingBudgetUSD / daysRemaining)
+    : Math.max(0, currentBudget - displaySpendUSD) / daysInMonth;
+
+  // 2. True Calendar Burn Rate Pacing
+  // Expected linear burn up to current day: (currentBudget / daysInMonth) * daysElapsed
+  const expectedLinearSpendUSD = (currentBudget / daysInMonth) * daysElapsed;
+  const paceRatio = expectedLinearSpendUSD > 0
+    ? Math.round((displaySpendUSD / expectedLinearSpendUSD) * 100)
+    : 0;
+  const paceStatus = isOverBudget || paceRatio > 115
+    ? 'Fast'
+    : paceRatio < 85
+    ? 'Steady'
+    : 'Track';
 
   // Reworked Financial Insights:
   // 1. Daily Average across active days
@@ -311,73 +336,23 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
 
 
   return (
-    <div style={{ padding: '16px', paddingBottom: '90px' }}>
+    <div style={{ padding: '12px 14px', paddingBottom: '96px' }}>
 
-      {/* Top Segmented Mode Switcher with Category Color Identity & Live Metrics */}
-      <div
-        className="glass-panel"
-        style={{
-          display: 'flex',
-          padding: '4px',
-          borderRadius: '16px',
-          marginBottom: '16px',
-          backgroundColor: 'var(--pill-bg)',
-          border: '1px solid var(--border-glass)',
-          boxShadow: '0 4px 14px rgba(0, 0, 0, 0.15)',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => onSwitchTab?.('EXPENSES')}
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            padding: '10px 12px',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: '#4A99E9',
-            color: '#FFFFFF',
-            fontWeight: 800,
-            fontSize: '13px',
-            cursor: 'pointer',
-            boxShadow: '0 3px 10px rgba(74, 153, 233, 0.4)',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-            transform: 'scale(1.01)',
-          }}
-        >
-          <Wallet size={16} />
-          <span>Wallet</span>
-        </button>
+      {/* Top 2-Column Bento Balance Switcher: Expenses | Savings */}
+      <WalletBentoSwitch
+        activeTab="EXPENSES"
+        onSwitchTab={onSwitchTab}
+        expensesTotalUSD={monthSpendUSD}
+        savingsTotalUSD={monthSavingUSD}
+        currency={currency}
+        hideBalances={hideBalances}
+      />
 
-        <button
-          type="button"
-          onClick={() => onSwitchTab?.('SAVINGS')}
-          style={{
-            flex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: '8px',
-            padding: '10px 12px',
-            borderRadius: '12px',
-            border: 'none',
-            backgroundColor: 'transparent',
-            color: 'var(--text-secondary)',
-            fontWeight: 600,
-            fontSize: '13px',
-            cursor: 'pointer',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-          }}
-        >
-          <PiggyBank size={16} />
-          <span>Savings</span>
-        </button>
-      </div>
+      {/* User-Customizable Display Controls */}
+      <WalletCustomizeControl widgets={widgets} onToggleWidget={toggleWidget} />
 
-      {/* 1. Monthly / Period Overview Hero Bento Card (Matching Image 1) */}
+      {/* 1. Monthly Overview Hero Bento Card */}
+      {widgets.overview && (
       <div
         className="glass-panel"
         style={{
@@ -541,28 +516,30 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
           </button>
         </div>
 
-        {/* Middle Info Row: Remaining Label (Left) & Green Amount (Right) */}
+        {/* Middle Info Row: Remaining Label (Left) & Status Amount (Right) */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', marginBottom: '8px' }}>
-          <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>Remaining</span>
+          <span style={{ color: 'var(--text-secondary)', fontWeight: 500 }}>
+            {isOverBudget ? 'Overrun' : 'Remaining'}
+          </span>
           <span
             className="tabular-nums"
             style={{
-              color: '#30D158',
+              color: isOverBudget ? '#EC668C' : '#4A99E9',
               fontWeight: 800,
               filter: hideBalances ? 'blur(6px)' : 'none',
               transition: 'filter 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
               userSelect: hideBalances ? 'none' : 'auto',
             }}
           >
-            {formatCurrency(remainingBudgetUSD, currency)}
+            {isOverBudget ? formatCurrency(budgetDeficitUSD, currency) : formatCurrency(remainingBudgetUSD, currency)}
           </span>
         </div>
 
-        {/* Thin Cyan Progress Bar */}
+        {/* Muted Pastel Progress Bar */}
         <div
           style={{
-            height: '4px',
-            borderRadius: '2px',
+            height: '5px',
+            borderRadius: '3px',
             backgroundColor: 'var(--pill-bg)',
             overflow: 'hidden',
             marginBottom: '12px',
@@ -571,9 +548,9 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
           <div
             style={{
               height: '100%',
-              width: `${budgetProgress}%`,
-              backgroundColor: '#00E5FF',
-              borderRadius: '2px',
+              width: `${Math.min(100, budgetProgress)}%`,
+              backgroundColor: isOverBudget ? '#EC668C' : '#4A99E9',
+              borderRadius: '3px',
               transition: 'width 0.3s ease',
             }}
           />
@@ -611,112 +588,7 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
           </span>
         </div>
       </div>
-
-      {/* 2. iOS 18 Muted Pastel Bento Grid: Allowance & Pacing (New Feature with Bootstrap Icons) */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', marginBottom: '12px' }}>
-        {/* Bento Tile 1: Allowance */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-glass)',
-            borderRadius: '20px',
-            padding: '14px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(74, 153, 233, 0.15)',
-                  border: '1px solid rgba(74, 153, 233, 0.3)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <BootstrapIcon name="speedometer2" size={15} color="#4A99E9" />
-              </div>
-              <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>Allowance</span>
-            </div>
-          </div>
-          <div style={{ marginTop: '10px' }}>
-            <div
-              className="tabular-nums"
-              style={{
-                fontSize: '22px',
-                fontWeight: 900,
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.5px',
-                lineHeight: 1.1,
-                filter: hideBalances ? 'blur(6px)' : 'none',
-                transition: 'filter 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                userSelect: hideBalances ? 'none' : 'auto',
-              }}
-            >
-              {formatCurrency(dailyAllowanceUSD, currency)}
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
-              Daily
-            </div>
-          </div>
-        </div>
-
-        {/* Bento Tile 2: Pacing */}
-        <div
-          style={{
-            backgroundColor: 'var(--bg-card)',
-            border: '1px solid var(--border-glass)',
-            borderRadius: '20px',
-            padding: '14px 16px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div
-                style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(243, 168, 91, 0.15)',
-                  border: '1px solid rgba(243, 168, 91, 0.3)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <BootstrapIcon name="graph-up-arrow" size={14} color="#F3A85B" />
-              </div>
-              <span style={{ fontSize: '13px', fontWeight: 800, color: 'var(--text-primary)' }}>Pacing</span>
-            </div>
-          </div>
-          <div style={{ marginTop: '10px' }}>
-            <div
-              className="tabular-nums"
-              style={{
-                fontSize: '22px',
-                fontWeight: 900,
-                color: 'var(--text-primary)',
-                letterSpacing: '-0.5px',
-                lineHeight: 1.1,
-              }}
-            >
-              {budgetProgress}%
-            </div>
-            <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px', fontWeight: 600 }}>
-              {daysRemaining}d
-            </div>
-          </div>
-        </div>
-      </div>
+      )}
 
       {/* Edit Budget Modal */}
       {isEditingBudget && (
@@ -978,9 +850,10 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
       )}
 
       {/* Trip Folder Travel & Event Organizer Bar */}
-      <TripFolderBar selectedMonth={selectedMonth} />
+      {widgets.folders && <TripFolderBar selectedMonth={selectedMonth} />}
 
-      {/* Futuristic 3D Neo-Glass Art Preset Grid */}
+      {/* User-Customizable Shortcuts */}
+      {widgets.shortcuts && (
       <ArtPresetGrid
         presetsList={presetsList}
         currency={currency}
@@ -990,6 +863,7 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
         onDeletePreset={handleDeletePreset}
         onReorderPresets={handleReorderPresets}
       />
+      )}
 
       {/* Add New Preset Modal with Icon & Category Picker */}
       {isCreatingPreset && (
@@ -1500,13 +1374,40 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
         </div>
       )}
 
-      {/* Database Header & Filter Control Bar */}
-      <div style={{ marginBottom: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      {/* Primary Add Expense Action */}
+      <button
+        type="button"
+        onClick={() => setIsAddExpenseOpen(true)}
+        style={{
+          width: '100%',
+          height: '48px',
+          borderRadius: '16px',
+          border: 'none',
+          backgroundColor: '#4A99E9',
+          color: '#FFFFFF',
+          fontSize: '15px',
+          fontWeight: 700,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px',
+          cursor: 'pointer',
+          marginTop: '4px',
+          marginBottom: widgets.records ? '16px' : '0px',
+        }}
+      >
+        <Plus size={18} strokeWidth={2.5} />
+        <span>Add</span>
+      </button>
+
+      {/* Optional User-Toggled Records Section */}
+      {widgets.records && (
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
             <Layers size={18} color={pageAccent} />
             <h3 style={{ fontSize: '16px', fontWeight: 800 }}>Records</h3>
             <span
+              className="tabular-nums"
               style={{
                 fontSize: '11px',
                 fontWeight: 700,
@@ -1519,55 +1420,21 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
               {filteredExpenseItems.length}
             </span>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setIsAddExpenseOpen(true)}
-            style={{
-              padding: '6px 14px',
-              borderRadius: '10px',
-              border: 'none',
-              backgroundColor: pageAccent,
-              color: '#FFF',
-              fontSize: '12px',
-              fontWeight: 800,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              cursor: 'pointer',
-            }}
-          >
-            <Plus size={14} />
-            <span>Add</span>
-          </button>
-        </div>
-
-        <FilterControlBar screenType="EXPENSE" />
-      </div>
-
-      {/* Expenses List */}
-      <div>
-        {filteredExpenseItems.length > 0 ? (
-          filteredExpenseItems.map(item => (
-            <ExpenseCard key={item.id} item={item} onPress={() => setSelectedExpenseForEdit(item)} />
-          ))
-        ) : (
-          <div
-            className="glass-panel"
-            style={{
-              padding: '36px',
-              textAlign: 'center',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: '8px',
-            }}
-          >
-            <SearchX size={36} color="var(--text-muted)" />
-            <h4 style={{ fontSize: '16px', fontWeight: 700 }}>Empty</h4>
+          <FilterControlBar screenType="EXPENSE" />
+          <div style={{ marginTop: '10px' }}>
+            {filteredExpenseItems.length > 0 ? (
+              filteredExpenseItems.map(item => (
+                <ExpenseCard key={item.id} item={item} onPress={() => setSelectedExpenseForEdit(item)} />
+              ))
+            ) : (
+              <div className="glass-panel" style={{ padding: '32px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+                <SearchX size={32} color="var(--text-muted)" />
+                <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-muted)' }}>Empty</h4>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

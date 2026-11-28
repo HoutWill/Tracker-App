@@ -15,6 +15,7 @@ export const EditExpenseModal: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
   const [dateStr, setDateStr] = useState('');
   const [tripId, setTripId] = useState<string | undefined>(undefined);
+  const [paidBy, setPaidBy] = useState<string | undefined>(undefined);
   const [notes, setNotes] = useState('');
 
   const isSavingItem = selectedExpenseForEdit?.type === 'SAVING' || selectedExpenseForEdit?.categoryId.startsWith('cat-saving');
@@ -42,6 +43,7 @@ export const EditExpenseModal: React.FC = () => {
       setPaymentMethod(selectedExpenseForEdit.paymentMethod || 'Cash');
       setDateStr(selectedExpenseForEdit.date || getTodayDateString());
       setTripId(selectedExpenseForEdit.tripId || undefined);
+      setPaidBy(selectedExpenseForEdit.paidBy || undefined);
       setNotes(selectedExpenseForEdit.notes || '');
     }
   }, [selectedExpenseForEdit]);
@@ -80,6 +82,7 @@ export const EditExpenseModal: React.FC = () => {
       paymentMethod,
       notes: notes.trim().slice(0, 500),
       tripId: tripId || undefined,
+      paidBy: paidBy || undefined,
     });
   };
 
@@ -425,6 +428,82 @@ export const EditExpenseModal: React.FC = () => {
             }}
           />
         </div>
+
+        {/* Folder & Member Selector */}
+        {expenseFolders.length > 0 && (
+          <div>
+            <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+              Folder
+            </label>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
+              <button
+                type="button"
+                className="glass-pill"
+                onClick={() => { setTripId(undefined); setPaidBy(undefined); }}
+                style={{
+                  backgroundColor: !tripId ? 'var(--accent)' : 'var(--pill-bg)',
+                  borderColor: !tripId ? 'var(--accent)' : 'var(--border-glass)',
+                  color: !tripId ? '#FFF' : 'var(--text-primary)',
+                  fontSize: '11px',
+                }}
+              >
+                None
+              </button>
+              {expenseFolders.map(t => {
+                const isActive = tripId === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="glass-pill"
+                    onClick={() => setTripId(t.id)}
+                    style={{
+                      backgroundColor: isActive ? 'var(--accent)' : 'var(--pill-bg)',
+                      borderColor: isActive ? 'var(--accent)' : 'var(--border-glass)',
+                      color: isActive ? '#FFF' : 'var(--text-primary)',
+                      fontSize: '11px',
+                    }}
+                  >
+                    {t.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {(() => {
+          const activeFolder = trips.find(t => t.id === tripId);
+          if (!activeFolder?.members || activeFolder.members.length === 0) return null;
+          return (
+            <div>
+              <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                Member
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
+                {activeFolder.members.map(member => {
+                  const isSelected = paidBy === member;
+                  return (
+                    <button
+                      key={member}
+                      type="button"
+                      className="glass-pill"
+                      onClick={() => setPaidBy(isSelected ? undefined : member)}
+                      style={{
+                        backgroundColor: isSelected ? 'var(--accent)' : 'var(--pill-bg)',
+                        borderColor: isSelected ? 'var(--accent)' : 'var(--border-glass)',
+                        color: isSelected ? '#FFFFFF' : 'var(--text-primary)',
+                        fontSize: '11px',
+                      }}
+                    >
+                      {member}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Notes Input */}
         <div>

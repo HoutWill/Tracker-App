@@ -1,20 +1,44 @@
 import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
-import { useTheme } from '../context/ThemeContext';
+import { useTheme, getContrastTextColor } from '../context/ThemeContext';
 import { ExportModal } from '../components/ExportModal';
 import { AppearanceModal } from '../components/AppearanceModal';
 import { AuthModal, UserAccount } from '../components/AuthModal';
 import { getGuestId, setGuestId } from '../services/storageService';
-import { BootstrapIcon } from '../components/BootstrapIcon';
-import { Settings, Shield, Eye, EyeOff, Download, Trash2, Palette, CheckCircle2, Sparkles, Key, Copy, RefreshCw, User, ShieldCheck, LogIn } from 'lucide-react';
+import {
+  Settings,
+  Eye,
+  EyeOff,
+  Download,
+  Trash2,
+  Palette,
+  CheckCircle2,
+  Key,
+  Copy,
+  RefreshCw,
+  User,
+  ShieldCheck,
+  Moon,
+  Sun,
+  Clock,
+  Info,
+  ChevronRight,
+  Check,
+  X,
+} from 'lucide-react';
 
+/**
+ * SettingsScreen — Neon Bento Architecture
+ * 3 matte Bento cards (Display, Data, System), 20px outer / 12px inner concentric corners,
+ * 48px min-height rows, 44px inset hairline dividers, strictly 1-word labels.
+ */
 export const SettingsScreen: React.FC = () => {
   const {
     hideBalances,
     setHideBalances,
     clearAllData,
   } = useExpenses();
-  const { activeThemeId, setTheme, themes } = useTheme();
+  const { isDark, toggleTheme, activePackId, colorPacks } = useTheme();
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -23,12 +47,23 @@ export const SettingsScreen: React.FC = () => {
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
   const [currentSyncKey, setCurrentSyncKey] = useState(getGuestId());
 
+  const [isRestoringKey, setIsRestoringKey] = useState(false);
+  const [restoreInput, setRestoreInput] = useState('');
+  const [isConfirmingReset, setIsConfirmingReset] = useState(false);
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem('user_account');
       if (saved) setUserAccount(JSON.parse(saved));
-    } catch (e) {}
+    } catch {
+      // Ignore malformed local account cache
+    }
   }, []);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2400);
+  };
 
   const handleLogout = () => {
     localStorage.removeItem('user_account');
@@ -39,418 +74,627 @@ export const SettingsScreen: React.FC = () => {
 
   const handleCopySyncKey = () => {
     navigator.clipboard.writeText(currentSyncKey);
-    setToastMsg('Sync Key Copied!');
-    setTimeout(() => setToastMsg(null), 2500);
+    showToast('Copied');
   };
 
-  const handleRestoreAccount = () => {
-    const key = prompt('Enter your saved Sync Key to restore your database:', currentSyncKey);
-    if (key && key.trim()) {
-      setGuestId(key.trim());
-      setCurrentSyncKey(key.trim());
-      setToastMsg('Account Sync Key Updated! Refreshing database...');
-      setTimeout(() => {
-        window.location.reload();
-      }, 1200);
-    }
+  const handleOpenRestore = () => {
+    setRestoreInput(currentSyncKey);
+    setIsRestoringKey(true);
+  };
+
+  const handleApplyRestore = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = restoreInput.trim();
+    if (!trimmed) return;
+    setGuestId(trimmed);
+    setCurrentSyncKey(trimmed);
+    setIsRestoringKey(false);
+    showToast('Restored');
+    setTimeout(() => {
+      window.location.reload();
+    }, 900);
   };
 
   const handleClearData = async () => {
-    if (window.confirm('Are you sure you want to reset all expense data? This action cannot be undone.')) {
-      await clearAllData();
-    }
+    await clearAllData();
+    setIsConfirmingReset(false);
+    showToast('Cleared');
+  };
+
+  const activePack = colorPacks.find(p => p.id === activePackId) || colorPacks[0];
+
+  const cardStyle: React.CSSProperties = {
+    backgroundColor: 'var(--bg-card)',
+    border: '1px solid var(--border-matte)',
+    borderRadius: '20px',
+    padding: '8px',
+    boxShadow: 'none',
+    display: 'flex',
+    flexDirection: 'column',
+  };
+
+  const dividerStyle: React.CSSProperties = {
+    height: '1px',
+    backgroundColor: 'var(--border-matte)',
+    marginLeft: '44px',
+  };
+
+  const sectionLabelStyle: React.CSSProperties = {
+    fontSize: '11px',
+    fontWeight: 800,
+    color: 'var(--text-muted)',
+    padding: '0 6px 6px',
+    letterSpacing: '0.2px',
   };
 
   return (
-    <div style={{ padding: '16px', paddingBottom: '90px' }}>
-      {/* Toast Feedback Notification Banner */}
+    <div style={{ padding: '16px', paddingBottom: '100px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      {/* Toast Notification */}
       {toastMsg && (
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
-            padding: '12px 16px',
+            gap: '8px',
+            padding: '12px 14px',
             borderRadius: '14px',
-            border: '1px solid rgba(126, 231, 135, 0.4)',
-            backgroundColor: 'rgba(126, 231, 135, 0.18)',
+            border: '1px solid rgba(48, 209, 88, 0.35)',
+            backgroundColor: 'rgba(48, 209, 88, 0.14)',
             color: 'var(--accent-success)',
-            fontSize: '14px',
+            fontSize: '13px',
             fontWeight: 800,
-            marginBottom: '14px',
-            boxShadow: 'none',
           }}
         >
-          <CheckCircle2 size={20} />
+          <CheckCircle2 size={18} />
           <span>{toastMsg}</span>
         </div>
       )}
 
       {/* Header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px' }}>
-        <Settings size={20} color="var(--accent)" />
-        <h2 style={{ fontSize: '18px', fontWeight: 800 }}>Settings</h2>
-      </div>
-
-      {/* Account Cloud Sync & User Profile Card */}
-      <div className="glass-panel" style={{ padding: '16px', borderRadius: '20px', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: userAccount ? 'rgba(0, 230, 118, 0.15)' : 'rgba(46, 170, 220, 0.15)',
-                border: userAccount ? '1px solid rgba(0, 230, 118, 0.35)' : '1px solid rgba(46, 170, 220, 0.35)',
-                color: userAccount ? 'var(--accent-success)' : 'var(--accent)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {userAccount ? <ShieldCheck size={18} /> : <User size={18} />}
-            </div>
-            <div>
-              <h4 style={{ fontSize: '14px', fontWeight: 800 }}>
-                {userAccount ? userAccount.name : 'Account'}
-              </h4>
-              <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                {userAccount ? userAccount.email : 'Protect & sync data'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => setIsAuthModalOpen(true)}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 2px 4px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div
             style={{
+              width: '36px',
+              height: '36px',
+              borderRadius: '10px',
+              backgroundColor: 'var(--accent-soft)',
+              border: '1px solid var(--border-matte)',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '10px',
-              border: 'none',
-              backgroundColor: userAccount ? 'rgba(255, 255, 255, 0.08)' : 'var(--accent)',
-              color: '#FFF',
-              fontWeight: 800,
-              fontSize: '12px',
-              cursor: 'pointer',
-              boxShadow: 'none',
-            }}
-          >
-            {userAccount ? <User size={14} /> : <LogIn size={14} />}
-            {userAccount ? 'Profile' : 'Login'}
-          </button>
-        </div>
-
-        {/* Sync Key Row with Copy & Restore */}
-        <div
-          style={{
-            marginTop: '12px',
-            paddingTop: '12px',
-            borderTop: '1px solid var(--border-glass)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', overflow: 'hidden' }}>
-            <BootstrapIcon name="key-fill" size={13} color="var(--text-muted)" />
-            <span style={{ fontSize: '11px', fontFamily: 'monospace', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '140px' }}>
-              {currentSyncKey}
-            </span>
-          </div>
-
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button
-              type="button"
-              onClick={handleCopySyncKey}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-glass)',
-                backgroundColor: 'var(--pill-bg)',
-                color: 'var(--text-primary)',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-              title="Copy"
-            >
-              <Copy size={12} />
-              <span>Copy</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleRestoreAccount}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                padding: '4px 10px',
-                borderRadius: '8px',
-                border: '1px solid var(--border-glass)',
-                backgroundColor: 'var(--pill-bg)',
-                color: 'var(--text-primary)',
-                fontSize: '11px',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-              title="Restore"
-            >
-              <RefreshCw size={12} />
-              <span>Restore</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Unified Appearance Customizer Card (Interactive Theme Bento) */}
-      <div className="glass-panel" style={{ padding: '16px', borderRadius: '20px', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--pill-bg)',
-                border: '1px solid var(--border-glass)',
-                color: 'var(--accent)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              <Palette size={18} />
-            </div>
-            <div>
-              <h4 style={{ fontSize: '14px', fontWeight: 800 }}>Appearance</h4>
-              <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                {themes.find(t => t.id === activeThemeId)?.name || 'Theme'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsAppearanceModalOpen(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '10px',
-              border: 'none',
-              backgroundColor: 'var(--accent)',
-              color: '#FFF',
-              fontWeight: 800,
-              fontSize: '12px',
-              cursor: 'pointer',
-              boxShadow: 'none',
-            }}
-          >
-            <Sparkles size={14} />
-            <span>Theme</span>
-          </button>
-        </div>
-
-        {/* Quick 1-Tap Theme Pills Row */}
-        <div
-          style={{
-            marginTop: '12px',
-            paddingTop: '12px',
-            borderTop: '1px solid var(--border-glass)',
-            display: 'flex',
-            gap: '6px',
-            overflowX: 'auto',
-            paddingBottom: '2px',
-          }}
-        >
-          {themes.map(t => {
-            const isSelected = activeThemeId === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTheme(t.id)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '6px 12px',
-                  borderRadius: '10px',
-                  border: isSelected ? '1.5px solid #4A99E9' : '1px solid var(--border-glass)',
-                  backgroundColor: isSelected ? 'var(--pill-hover)' : 'var(--pill-bg)',
-                  color: isSelected ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <span
-                  style={{
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '50%',
-                    backgroundColor: t.accent,
-                    display: 'inline-block',
-                  }}
-                />
-                <span>{t.name}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Privacy Mode (Hide Balances Toggle) */}
-      <div className="glass-panel" style={{ padding: '16px', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <BootstrapIcon name="incognito" size={18} color="var(--accent)" />
-            <div>
-              <h4 style={{ fontSize: '14px', fontWeight: 800 }}>Privacy</h4>
-              <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Blur dashboard spending</p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setHideBalances(!hideBalances)}
-            style={{
-              width: '46px',
-              height: '26px',
-              borderRadius: '13px',
-              backgroundColor: hideBalances ? 'var(--accent)' : 'rgba(255, 255, 255, 0.12)',
-              border: 'none',
-              cursor: 'pointer',
-              position: 'relative',
-              transition: 'background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-              padding: '2px',
-            }}
-            title="Privacy"
-          >
-            <div
-              style={{
-                width: '22px',
-                height: '22px',
-                borderRadius: '11px',
-                backgroundColor: '#FFFFFF',
-                transform: hideBalances ? 'translateX(20px)' : 'translateX(0px)',
-                transition: 'transform 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)',
-              }}
-            />
-          </button>
-        </div>
-      </div>
-
-
-      {/* Ultra-Clean 1-Row Export CSV Card */}
-      <div className="glass-panel" style={{ padding: '16px', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <h4 style={{ fontSize: '14px', fontWeight: 800 }}>Export</h4>
-            <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>CSV spreadsheet backup</p>
-          </div>
-
-          <button
-            onClick={() => setIsExportModalOpen(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '10px',
-              border: 'none',
-              backgroundColor: 'var(--accent)',
-              color: '#FFF',
-              fontWeight: 800,
-              fontSize: '12px',
-              cursor: 'pointer',
-              boxShadow: 'none',
-            }}
-          >
-            <Download size={14} />
-            Export
-          </button>
-        </div>
-      </div>
-
-      {/* App Version Info Card */}
-      <div className="glass-panel" style={{ padding: '16px', marginBottom: '14px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <h4 style={{ fontSize: '14px', fontWeight: 800 }}>Version</h4>
-            <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>PiTrack PWA Stable Build</p>
-          </div>
-
-          <span
-            style={{
-              fontSize: '12px',
-              fontWeight: 800,
-              padding: '4px 10px',
-              borderRadius: '8px',
-              backgroundColor: 'var(--pill-bg)',
-              border: '1px solid var(--border-glass)',
+              justifyContent: 'center',
               color: 'var(--accent)',
             }}
           >
-            v1.0.0
-          </span>
+            <Settings size={18} />
+          </div>
+          <h2 style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '-0.3px', margin: 0 }}>
+            Settings
+          </h2>
         </div>
+
+        <span
+          className="tabular-nums"
+          style={{
+            fontSize: '11px',
+            fontWeight: 800,
+            padding: '6px 10px',
+            borderRadius: '10px',
+            backgroundColor: 'var(--bg-card)',
+            border: '1px solid var(--border-matte)',
+            color: 'var(--text-muted)',
+          }}
+        >
+          UTC+7
+        </span>
       </div>
 
-      {/* Danger Zone: Clear Data */}
-      <div className="glass-panel" style={{ padding: '16px', borderColor: 'rgba(255, 123, 114, 0.3)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <h4 style={{ fontSize: '14px', fontWeight: 800, color: 'var(--accent-danger)' }}>Reset</h4>
-            <p style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Clear stored database</p>
-          </div>
-
+      {/* BENTO CARD 1: DISPLAY */}
+      <div>
+        <div style={sectionLabelStyle}>Display</div>
+        <div style={cardStyle}>
+          {/* Row: Appearance */}
           <button
-            onClick={handleClearData}
+            type="button"
+            onClick={() => setIsAppearanceModalOpen(true)}
+            className="bento-row"
             style={{
+              width: '100%',
+              padding: '0 10px',
+              border: 'none',
+              backgroundColor: 'transparent',
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
-              padding: '8px 14px',
-              borderRadius: '10px',
-              border: '1px solid rgba(255, 123, 114, 0.4)',
-              backgroundColor: 'rgba(255, 123, 114, 0.15)',
-              color: 'var(--accent-danger)',
-              fontWeight: 800,
-              fontSize: '12px',
+              justifyContent: 'space-between',
               cursor: 'pointer',
             }}
           >
-            <Trash2 size={14} />
-            Reset
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <Palette size={18} color="#6C7B8A" />
+              <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Appearance
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span
+                style={{
+                  width: '14px',
+                  height: '14px',
+                  borderRadius: '5px',
+                  backgroundColor: activePack.accent,
+                  border: '1px solid var(--border-matte)',
+                }}
+              />
+              <ChevronRight size={16} color="var(--text-muted)" />
+            </div>
           </button>
+
+          <div style={dividerStyle} />
+
+          {/* Row: Mode */}
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="bento-row"
+            style={{
+              width: '100%',
+              padding: '0 10px',
+              border: 'none',
+              backgroundColor: 'transparent',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              {isDark ? <Moon size={18} color="#6C7B8A" /> : <Sun size={18} color="#6C7B8A" />}
+              <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Mode
+              </span>
+            </div>
+
+            <span
+              style={{
+                fontSize: '12px',
+                fontWeight: 700,
+                padding: '4px 10px',
+                borderRadius: '8px',
+                backgroundColor: 'var(--pill-bg)',
+                border: '1px solid var(--border-matte)',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              {isDark ? 'Dark' : 'Light'}
+            </span>
+          </button>
+
+          <div style={dividerStyle} />
+
+          {/* Row: Privacy */}
+          <button
+            type="button"
+            onClick={() => setHideBalances(!hideBalances)}
+            className="bento-row"
+            style={{
+              width: '100%',
+              padding: '0 10px',
+              border: 'none',
+              backgroundColor: 'transparent',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              {hideBalances ? <EyeOff size={18} color="#EC668C" /> : <Eye size={18} color="#6C7B8A" />}
+              <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Privacy
+              </span>
+            </div>
+
+            <div
+              style={{
+                width: '42px',
+                height: '24px',
+                borderRadius: '12px',
+                backgroundColor: hideBalances ? '#EC668C' : 'var(--pill-hover)',
+                border: '1px solid var(--border-matte)',
+                padding: '2px',
+                display: 'flex',
+                alignItems: 'center',
+                transition: 'background-color 140ms ease',
+              }}
+            >
+              <div
+                style={{
+                  width: '18px',
+                  height: '18px',
+                  borderRadius: '9px',
+                  backgroundColor: '#FFFFFF',
+                  transform: hideBalances ? 'translateX(18px)' : 'translateX(0px)',
+                  transition: 'transform 140ms ease',
+                }}
+              />
+            </div>
+          </button>
+
+          <div style={dividerStyle} />
+
+          {/* Row: Timezone */}
+          <div
+            className="bento-row"
+            style={{
+              width: '100%',
+              padding: '0 10px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <Clock size={18} color="#6C7B8A" />
+              <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Timezone
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span className="tabular-nums" style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                ICT
+              </span>
+              <ChevronRight size={16} color="var(--text-muted)" />
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Dedicated Export Popup Modal */}
+      {/* BENTO CARD 2: DATA */}
+      <div>
+        <div style={sectionLabelStyle}>Data</div>
+        <div style={cardStyle}>
+          {/* Row: Export */}
+          <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            className="bento-row"
+            style={{
+              width: '100%',
+              padding: '0 10px',
+              border: 'none',
+              backgroundColor: 'transparent',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <Download size={18} color="#6C7B8A" />
+              <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Export
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)' }}>CSV</span>
+              <ChevronRight size={16} color="var(--text-muted)" />
+            </div>
+          </button>
+
+          <div style={dividerStyle} />
+
+          {/* Row: Reset */}
+          <div
+            className="bento-row"
+            style={{
+              width: '100%',
+              padding: '0 10px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <Trash2 size={18} color="#ED6C6C" />
+              <span style={{ fontSize: '15px', fontWeight: 600, color: '#ED6C6C' }}>
+                Reset
+              </span>
+            </div>
+
+            {!isConfirmingReset ? (
+              <button
+                type="button"
+                onClick={() => setIsConfirmingReset(true)}
+                className="bento-btn"
+                style={{
+                  minHeight: '32px',
+                  padding: '0 12px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(237, 108, 108, 0.35)',
+                  backgroundColor: 'rgba(237, 108, 108, 0.14)',
+                  color: '#ED6C6C',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  cursor: 'pointer',
+                }}
+              >
+                Reset
+              </button>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => setIsConfirmingReset(false)}
+                  className="bento-btn"
+                  style={{
+                    minHeight: '32px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-matte)',
+                    backgroundColor: 'var(--pill-bg)',
+                    color: 'var(--text-primary)',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearData}
+                  className="bento-btn"
+                  style={{
+                    minHeight: '32px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: '#ED6C6C',
+                    color: '#FFFFFF',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <Check size={13} />
+                  <span>Confirm</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* BENTO CARD 3: SYSTEM */}
+      <div>
+        <div style={sectionLabelStyle}>System</div>
+        <div style={cardStyle}>
+          {/* Row: Account */}
+          <button
+            type="button"
+            onClick={() => setIsAuthModalOpen(true)}
+            className="bento-row"
+            style={{
+              width: '100%',
+              padding: '0 10px',
+              border: 'none',
+              backgroundColor: 'transparent',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              cursor: 'pointer',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+              {userAccount ? <ShieldCheck size={18} color="#30D158" /> : <User size={18} color="#6C7B8A" />}
+              <span
+                style={{
+                  fontSize: '15px',
+                  fontWeight: 600,
+                  color: 'var(--text-primary)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {userAccount ? userAccount.name : 'Account'}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+              <span
+                style={{
+                  width: '8px',
+                  height: '8px',
+                  borderRadius: '50%',
+                  backgroundColor: userAccount ? '#30D158' : '#4A99E9',
+                }}
+              />
+              <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-muted)' }}>
+                {userAccount ? 'Profile' : 'Login'}
+              </span>
+              <ChevronRight size={16} color="var(--text-muted)" />
+            </div>
+          </button>
+
+          <div style={dividerStyle} />
+
+          {/* Row: Sync */}
+          <div
+            style={{
+              padding: '8px 10px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', minHeight: '32px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                <Key size={18} color="#6C7B8A" style={{ flexShrink: 0 }} />
+                <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Sync
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                <span
+                  className="tabular-nums"
+                  style={{
+                    fontSize: '11px',
+                    fontFamily: 'monospace',
+                    color: 'var(--text-muted)',
+                    maxWidth: '92px',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {currentSyncKey}
+                </span>
+
+                <button
+                  type="button"
+                  onClick={handleCopySyncKey}
+                  className="bento-btn"
+                  aria-label="Copy"
+                  style={{
+                    minHeight: '28px',
+                    padding: '0 8px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-matte)',
+                    backgroundColor: 'var(--pill-bg)',
+                    color: 'var(--text-primary)',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <Copy size={11} />
+                  <span>Copy</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={isRestoringKey ? () => setIsRestoringKey(false) : handleOpenRestore}
+                  className="bento-btn"
+                  aria-label="Restore"
+                  style={{
+                    minHeight: '28px',
+                    padding: '0 8px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-matte)',
+                    backgroundColor: 'var(--pill-bg)',
+                    color: 'var(--text-primary)',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  {isRestoringKey ? <X size={11} /> : <RefreshCw size={11} />}
+                  <span>{isRestoringKey ? 'Cancel' : 'Restore'}</span>
+                </button>
+              </div>
+            </div>
+
+            {isRestoringKey && (
+              <form onSubmit={handleApplyRestore} style={{ display: 'flex', gap: '6px', paddingLeft: '30px' }}>
+                <input
+                  type="text"
+                  value={restoreInput}
+                  onChange={e => setRestoreInput(e.target.value)}
+                  placeholder="Key"
+                  aria-label="Key"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: '34px',
+                    padding: '0 10px',
+                    borderRadius: '8px',
+                    border: '1px solid var(--border-matte)',
+                    backgroundColor: 'var(--pill-bg)',
+                    color: 'var(--text-primary)',
+                    fontFamily: 'monospace',
+                    fontSize: '12px',
+                    outline: 'none',
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="bento-btn"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    height: '34px',
+                    padding: '0 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: 'var(--accent)',
+                    color: getContrastTextColor(activePack.accent),
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Check size={13} />
+                  <span>Apply</span>
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div style={dividerStyle} />
+
+          {/* Row: Version */}
+          <div
+            className="bento-row"
+            style={{
+              width: '100%',
+              padding: '0 10px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <Info size={18} color="#6C7B8A" />
+              <span style={{ fontSize: '15px', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Version
+              </span>
+            </div>
+
+            <span className="tabular-nums" style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-muted)' }}>
+              v1.0
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Modals */}
       <ExportModal
         isOpen={isExportModalOpen}
         onClose={() => setIsExportModalOpen(false)}
       />
 
-      {/* Dedicated Unified Appearance & Theme Customizer Modal */}
       <AppearanceModal
         isOpen={isAppearanceModalOpen}
         onClose={() => setIsAppearanceModalOpen(false)}
       />
 
-      {/* Dedicated Account Authentication & Cloud Sync Modal */}
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}

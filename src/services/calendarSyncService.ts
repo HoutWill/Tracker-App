@@ -1,3 +1,5 @@
+import { getTodayDateString } from './storageService';
+
 export interface CalendarEventPayload {
   title: string;
   notes?: string;
@@ -22,7 +24,7 @@ export const formatDateForICal = (d: Date): string => {
 };
 
 export const getEventStartAndEndDates = (event: CalendarEventPayload): { startStr: string; endStr: string } => {
-  const [year, month, day] = (event.dueDate || new Date().toISOString().slice(0, 10)).split('-').map(Number);
+  const [year, month, day] = (event.dueDate || getTodayDateString()).split('-').map(Number);
   const [startHour, startMinute] = (event.dueTime || '09:00').split(':').map(Number);
 
   const startDate = new Date(year, month - 1, day, startHour, startMinute || 0, 0);
@@ -66,6 +68,30 @@ export const getGoogleCalendarUrl = (event: CalendarEventPayload): string => {
   }
 };
 
+const buildVAlarmLines = (title: string, alarmOffsetMinutes?: number): string[] => {
+  const offset = typeof alarmOffsetMinutes === 'number' && alarmOffsetMinutes >= 0 ? alarmOffsetMinutes : 15;
+  const trigger = offset === 0 ? 'TRIGGER:PT0M' : `TRIGGER:-PT${offset}M`;
+  return [
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:Alert: ${title}`,
+    trigger,
+    'END:VALARM',
+  ];
+};
+
+const ICT_VTIMEZONE = [
+  'BEGIN:VTIMEZONE',
+  'TZID:Asia/Phnom_Penh',
+  'BEGIN:STANDARD',
+  'DTSTART:19700101T000000',
+  'TZOFFSETFROM:+0700',
+  'TZOFFSETTO:+0700',
+  'TZNAME:ICT',
+  'END:STANDARD',
+  'END:VTIMEZONE',
+];
+
 export const createICalContent = (event: CalendarEventPayload): string => {
   const { startStr, endStr } = getEventStartAndEndDates(event);
   const cleanNotes = (event.notes || '').replace(/<[^>]*>/g, '');
@@ -75,17 +101,15 @@ export const createICalContent = (event: CalendarEventPayload): string => {
     'VERSION:2.0',
     'PRODID:-//PiTrack//AppleCalendar//EN',
     'CALSCALE:GREGORIAN',
+    ...ICT_VTIMEZONE,
     'BEGIN:VEVENT',
     'TRANSP:OPAQUE',
     `UID:tracker-${Date.now()}@pitrack.app`,
-    `DTSTART:${startStr}`,
-    `DTEND:${endStr}`,
+    `DTSTART;TZID=Asia/Phnom_Penh:${startStr}`,
+    `DTEND;TZID=Asia/Phnom_Penh:${endStr}`,
     `SUMMARY:${event.title}`,
     `DESCRIPTION:${cleanNotes}`,
-    'BEGIN:VALARM',
-    'ACTION:DISPLAY',
-    'TRIGGER:-PT15M',
-    'END:VALARM',
+    ...buildVAlarmLines(event.title, event.alarmOffsetMinutes),
     'END:VEVENT',
     'END:VCALENDAR',
   ];
@@ -153,19 +177,16 @@ export const shareToAppleReminders = async (event: CalendarEventPayload): Promis
       'VERSION:2.0',
       'PRODID:-//Apple Inc.//iOS//EN',
       'CALSCALE:GREGORIAN',
+      ...ICT_VTIMEZONE,
       'BEGIN:VTODO',
       `UID:tracker-reminder-${Date.now()}@tracker.app`,
       `DTSTAMP:${stampStr}`,
-      `DUE:${dueStr}`,
+      `DUE;TZID=Asia/Phnom_Penh:${dueStr}`,
       `SUMMARY:[PiTrack] ${event.title}`,
       `DESCRIPTION:${event.notes || 'Reminder from Tracker App'}`,
       'PRIORITY:1',
       'STATUS:NEEDS-ACTION',
-      'BEGIN:VALARM',
-      'ACTION:DISPLAY',
-      `DESCRIPTION:Due Alert: ${event.title}`,
-      'TRIGGER:-PT0M',
-      'END:VALARM',
+      ...buildVAlarmLines(event.title, event.alarmOffsetMinutes ?? 0),
       'END:VTODO',
       'END:VCALENDAR',
     ];

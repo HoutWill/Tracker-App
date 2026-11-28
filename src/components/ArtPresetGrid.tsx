@@ -88,7 +88,7 @@ export const ArtPresetGrid: React.FC<ArtPresetGridProps> = ({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           <Zap size={15} style={{ color: 'var(--text-secondary)' }} />
-          <h3 style={{ fontSize: '14px', fontWeight: 700, letterSpacing: '-0.1px', color: 'var(--text-primary)' }}>Presets</h3>
+          <h3 style={{ fontSize: '14px', fontWeight: 700, letterSpacing: '-0.1px', color: 'var(--text-primary)' }}>Shortcuts</h3>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -139,7 +139,31 @@ export const ArtPresetGrid: React.FC<ArtPresetGridProps> = ({
         </div>
       )}
 
-      {/* Dynamic Quick Presets Horizontal Slider (Slide Left to Right) */}
+      {/* User-Customizable Shortcuts Horizontal Slider */}
+      {presetsList.length === 0 ? (
+        <button
+          type="button"
+          onClick={onAddPreset}
+          style={{
+            width: '100%',
+            padding: '14px 16px',
+            borderRadius: '18px',
+            border: '1px dashed var(--border-glass)',
+            backgroundColor: 'var(--bg-card)',
+            color: 'var(--text-muted)',
+            fontSize: '13px',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+            cursor: 'pointer',
+          }}
+        >
+          <Plus size={15} />
+          <span>Shortcut</span>
+        </button>
+      ) : (
       <div
         style={{
           display: 'flex',
@@ -322,6 +346,7 @@ export const ArtPresetGrid: React.FC<ArtPresetGridProps> = ({
           );
         })}
       </div>
+      )}
     </div>
   );
 };

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExpenseItem } from '../types';
 import { useExpenses } from '../context/ExpenseContext';
+import { useTheme, hexToRgba } from '../context/ThemeContext';
 import { formatCurrency, KHR_PER_USD } from '../services/storageService';
 import { CategoryIconRenderer } from './CategoryIconRenderer';
 import { PiggyBank } from 'lucide-react';
@@ -32,37 +33,38 @@ const formatSecondaryVal = (amountUSD: number, primaryCurrency: string) => {
 
 export const ExpenseCard: React.FC<ExpenseCardProps> = ({ item, onPress }) => {
   const { currency, setSelectedExpenseForEdit } = useExpenses();
+  const { isDark } = useTheme();
 
   const isSaving = item.type === 'SAVING' || item.categoryId.startsWith('cat-saving');
   const isIncome = item.type === 'INCOME' || item.categoryId === 'cat-income';
 
-  // Soft Pastel Light Badge Theme matching screenshot
-  const getCategoryTheme = () => {
-    if (isSaving) return { color: '#30D158', bg: '#F0FDF4' };
-    if (isIncome) return { color: '#4A99E9', bg: '#F0F6FF' };
+  const getCategoryColor = () => {
+    if (isSaving) return '#30D158';
+    if (isIncome) return '#4A99E9';
     switch ((item.categoryName || '').toLowerCase()) {
       case 'food':
-        return { color: '#F3A85B', bg: '#FFF5EB' };
+        return '#F3A85B';
       case 'drink':
       case 'coffee':
-        return { color: '#ED6C6C', bg: '#FFF0F0' };
+        return '#ED6C6C';
       case 'transport':
-        return { color: '#4A99E9', bg: '#F0F6FF' };
+        return '#4A99E9';
       case 'groceries':
-        return { color: '#30D158', bg: '#F0FDF4' };
+        return '#30D158';
       case 'bills':
       case 'shopping':
       case 'party':
-        return { color: '#EC668C', bg: '#FFF0F5' };
+        return '#EC668C';
       case 'fun':
       case 'team':
-        return { color: '#A78BFA', bg: '#F5F3FF' };
+        return '#8B5CF6';
       default:
-        return { color: '#F3A85B', bg: '#FFF5EB' };
+        return '#F3A85B';
     }
   };
 
-  const theme = getCategoryTheme();
+  const badgeColor = getCategoryColor();
+  const badgeBg = hexToRgba(badgeColor, isDark ? 0.18 : 0.12);
 
   const formattedMain = formatCurrency(item.amount, currency);
   const secondaryFormatted = formatSecondaryVal(item.amount, currency);
@@ -86,25 +88,24 @@ export const ExpenseCard: React.FC<ExpenseCardProps> = ({ item, onPress }) => {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 1, minWidth: 0 }}>
-        {/* Soft Cream/Pastel Icon Badge matching user screenshot */}
         <div
           style={{
-            width: '46px',
-            height: '46px',
-            borderRadius: '16px',
-            backgroundColor: theme.bg,
-            border: 'none',
+            width: '44px',
+            height: '44px',
+            borderRadius: '14px',
+            backgroundColor: badgeBg,
+            border: `1px solid ${hexToRgba(badgeColor, isDark ? 0.25 : 0.18)}`,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: theme.color,
+            color: badgeColor,
             flexShrink: 0,
           }}
         >
           {isSaving ? (
-            <PiggyBank size={22} color={theme.color} />
+            <PiggyBank size={20} color={badgeColor} />
           ) : (
-            <CategoryIconRenderer icon={item.categoryIcon || 'receipt-outline'} size={22} color={theme.color} />
+            <CategoryIconRenderer icon={item.categoryIcon || 'receipt-outline'} size={20} color={badgeColor} />
           )}
         </div>
 
@@ -113,7 +114,7 @@ export const ExpenseCard: React.FC<ExpenseCardProps> = ({ item, onPress }) => {
           <h4
             style={{
               fontSize: '15px',
-              fontWeight: 800,
+              fontWeight: 700,
               letterSpacing: '-0.2px',
               margin: '0 0 3px 0',
               color: 'var(--text-primary)',
@@ -128,14 +129,32 @@ export const ExpenseCard: React.FC<ExpenseCardProps> = ({ item, onPress }) => {
           <div
             style={{
               fontSize: '12px',
-              color: 'var(--text-secondary)',
-              fontWeight: 500,
+              color: 'var(--text-muted)',
+              fontWeight: 600,
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
             }}
           >
-            {item.paymentMethod || 'Cash'} • {formatDateStr(item.date)}
+            <span>{item.paymentMethod || 'Cash'} • {formatDateStr(item.date)}</span>
+            {item.paidBy && (
+              <span
+                style={{
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: '6px',
+                  backgroundColor: 'var(--pill-bg)',
+                  border: '1px solid var(--border-glass)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {item.paidBy}
+              </span>
+            )}
           </div>
         </div>
       </div>

@@ -31,6 +31,7 @@ export interface ExpenseItem {
   notes?: string;
   createdAt: number;
   tripId?: string;
+  paidBy?: string;
 }
 
 export interface QuickPreset {
@@ -54,6 +55,8 @@ export interface TripFolder {
   createdAt: number;
   status: 'Active' | 'Closed';
   type?: TransactionType;
+  members?: string[];
+  inviteCode?: string;
 }
 
 export type ReminderCategory = 'BILLS' | 'SAVINGS' | 'TASK' | 'STUDY' | 'MEETING' | 'FUN' | 'SPORT' | 'WORK' | 'HEALTH';
@@ -72,6 +75,7 @@ export interface ReminderItem {
   alertEnabled?: boolean;
   alertDate?: string; // YYYY-MM-DD
   alertTime?: string; // HH:mm
+  alarmOffsetMinutes?: number;
   periodScope?: 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
   checklist?: Array<{ id: string; text: string; done: boolean }>;
   notifiedAt?: number;

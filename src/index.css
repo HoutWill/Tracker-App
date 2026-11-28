@@ -3,7 +3,9 @@
   --bg-main: #000000;
   --bg-card: #1C1C1E;
   --bg-card-hover: #2C2C2E;
+  --bg-well: rgba(255, 255, 255, 0.05);
   --border-glass: rgba(255, 255, 255, 0.08);
+  --border-matte: rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.04);
   --text-primary: #FFFFFF;
   --text-secondary: #EBEBF5;
@@ -18,6 +20,7 @@
   --color-completed: #6C7B8A;  /* Soft Muted Steel Grey */
 
   --accent: #4A99E9;
+  --accent-soft: rgba(74, 153, 233, 0.15);
   --accent-light: #4A99E9;
   --accent-ai: #EC668C;
   --accent-success: #30D158;
@@ -36,7 +39,9 @@ body.light-theme {
   --bg-main: #F2F2F7;
   --bg-card: #FFFFFF;
   --bg-card-hover: #E5E5EA;
+  --bg-well: rgba(0, 0, 0, 0.04);
   --border-glass: rgba(0, 0, 0, 0.08);
+  --border-matte: rgba(0, 0, 0, 0.08);
   --border-subtle: rgba(0, 0, 0, 0.04);
   --text-primary: #000000;
   --text-secondary: #3C3C43;
@@ -226,4 +231,33 @@ input[type="time"]::-webkit-calendar-picker-indicator {
   flex-shrink: 0;
 }
 
+/* iOS Bento Interactive Tactile Feedback */
+.bento-tile {
+  transition: transform 0.16s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.16s ease, border-color 0.16s ease;
+  user-select: none;
+}
+
+.bento-tile:active {
+  transform: scale(0.97);
+}
+
+.bento-btn {
+  transition: transform 0.14s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.15s ease;
+  user-select: none;
+}
+
+.bento-btn:active {
+  transform: scale(0.96);
+}
+
+.bento-row {
+  min-height: 48px;
+  border-radius: 12px;
+  transition: transform 140ms ease, background-color 140ms ease;
+  user-select: none;
+}
+
+.bento-row:active {
+  transform: scale(0.98);
+}
 

@@ -1,14 +1,53 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
 import { formatCurrency, getTodayDateString } from '../services/storageService';
 import { CategoryIconRenderer } from './CategoryIconRenderer';
 import { useTheme, hexToRgba } from '../context/ThemeContext';
 import { TripFolder } from '../types';
-import { Folder, Wallet, Plus, X, Trash2, Edit3, Sparkles } from 'lucide-react';
+import {
+  Folder,
+  Wallet,
+  Plus,
+  X,
+  Trash2,
+  Edit3,
+  Sparkles,
+  Users,
+  UserPlus,
+  Share2,
+  Check,
+  Copy,
+  RefreshCw,
+  LogIn,
+} from 'lucide-react';
 
 interface TripFolderBarProps {
   type?: 'EXPENSE' | 'SAVING';
   selectedMonth?: string;
+}
+
+interface SharedExpenseItem {
+  id: string;
+  title: string;
+  amount: number;
+  currency: 'USD' | 'KHR';
+  paidBy: string;
+  date: string;
+  createdAt: number;
+}
+
+interface SharedFolderPayload {
+  code: string;
+  id: string;
+  name: string;
+  category: string;
+  budget: number;
+  currency: 'USD' | 'KHR';
+  startDate: string;
+  endDate: string;
+  members: string[];
+  expenses: SharedExpenseItem[];
+  updatedAt: number;
 }
 
 const formatFolderDate = (dateStr: string): string => {
@@ -30,20 +69,49 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
     setIsCreateSavingFolderOpen,
     setIsAddExpenseOpen,
     setIsAddSavingOpen,
+    updateTrip,
     deleteTrip,
+    addExpense,
     expenses,
     currency,
   } = useExpenses();
 
-  // Active month key (defaults to current month in Cambodia UTC+7, e.g. "2026-10")
+  const [isAddingMember, setIsAddingMember] = useState<boolean>(false);
+  const [newMemberName, setNewMemberName] = useState<string>('');
+  const [inviteCopied, setInviteCopied] = useState<boolean>(false);
+
+  // Shared Folder Invite & Join States
+  const [isInviteSheetOpen, setIsInviteSheetOpen] = useState<boolean>(false);
+  const [isJoinModalOpen, setIsJoinModalOpen] = useState<boolean>(false);
+  const [joinCodeInput, setJoinCodeInput] = useState<string>('');
+  const [joinNameInput, setJoinNameInput] = useState<string>('');
+  const [joinError, setJoinError] = useState<string>('');
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+
+  // Active Shared Folder Interactive Workspace
+  const [sharedFolder, setSharedFolder] = useState<SharedFolderPayload | null>(null);
+  const [currentMemberName, setCurrentMemberName] = useState<string>('Guest');
+  const [sharedExpTitle, setSharedExpTitle] = useState<string>('');
+  const [sharedExpAmount, setSharedExpAmount] = useState<string>('');
+
+  // Auto-detect ?join=CODE in URL on load
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const joinCode = params.get('join');
+      if (joinCode) {
+        setJoinCodeInput(joinCode.toUpperCase());
+        setIsJoinModalOpen(true);
+      }
+    } catch (e) {}
+  }, []);
+
   const currentMonthKey = selectedMonth || getTodayDateString().slice(0, 7);
 
-  // Primary accent colors adhering to iOS 18 Muted Pastel palette
   const accentColor = isSaving
     ? pageColors?.SAVING || '#30D158'
     : pageColors?.EXPENSES || '#4A99E9';
 
-  // Filter trips by screen type
   const visibleTrips = trips.filter(t => {
     if (isSaving) {
       return t.type === 'SAVING' || ['vault', 'emergency', 'goal', 'gold', 'stocks', 'income', 'house', 'gadget', 'phone', 'car'].includes(t.category.toLowerCase());
@@ -53,7 +121,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
 
   const activeTrip = visibleTrips.find(t => t.id === selectedTripId);
 
-  // Helper to check if an expense matches a specific trip
   const isExpenseInTrip = (e: any, trip: TripFolder) => {
     if (e.tripId !== undefined && e.tripId !== null && e.tripId !== '') {
       return e.tripId === trip.id;
@@ -66,12 +133,8 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
     return false;
   };
 
-  // Helper to check if an expense belongs to ANY visible trip/folder
-  const isExpenseInAnyVisibleTrip = (e: any) => {
-    return visibleTrips.some(t => isExpenseInTrip(e, t));
-  };
+  const isExpenseInAnyVisibleTrip = (e: any) => visibleTrips.some(t => isExpenseInTrip(e, t));
 
-  // 1. Current Month Expenses (strictly scoped to currentMonthKey, resetting each month!)
   const monthItems = expenses.filter(e => {
     if (isSaving) {
       if (e.type !== 'SAVING' && !e.categoryId.startsWith('cat-saving')) return false;
@@ -81,12 +144,10 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
     return e.date ? e.date.startsWith(currentMonthKey) : false;
   });
 
-  // 2. Separate General (non-folder) expenses for the Current Month
   const generalMonthItems = monthItems.filter(e => !isExpenseInAnyVisibleTrip(e));
   const generalMonthUSD = generalMonthItems.reduce((sum, e) => sum + e.amount, 0);
   const generalMonthCount = generalMonthItems.length;
 
-  // 3. Metrics per folder strictly for the Current Month
   const getFolderMetrics = (trip: TripFolder) => {
     const folderItems = monthItems.filter(e => isExpenseInTrip(e, trip));
     const spentUSD = folderItems.reduce((sum, e) => sum + e.amount, 0);
@@ -104,20 +165,204 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
     };
   };
 
-  // Active trip specific metrics
   const activeMetrics = activeTrip ? getFolderMetrics(activeTrip) : null;
   const activeTripIndex = activeTrip ? visibleTrips.findIndex(t => t.id === activeTrip.id) : 0;
   const folderColors = ['#4A99E9', '#ED6C6C', '#F3A85B', '#EC668C', '#30D158', '#6C7B8A', '#8B5CF6'];
   const activeColor = folderColors[Math.max(0, activeTripIndex) % folderColors.length];
 
-  // Theme-aware card surface and border styles
   const cardBg = isDark ? 'var(--bg-card)' : '#FFFFFF';
-  const defaultBorder = isDark ? '1px solid var(--border-glass)' : '1px solid rgba(0, 0, 0, 0.08)';
+  const defaultBorder = isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0, 0, 0, 0.08)';
   const trackBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)';
+
+  // Publish / Sync Folder to Server and Open Invite Sheet
+  const handleShareAndInvite = async () => {
+    if (!activeTrip || !activeMetrics) return;
+    setIsSyncing(true);
+    try {
+      const res = await fetch('/api/folders/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          folder: activeTrip,
+          expenses: activeMetrics.folderItems.map((it: any) => ({
+            id: it.id,
+            title: it.title,
+            amount: it.amount,
+            currency: it.currency || 'USD',
+            paidBy: it.paidBy || (activeTrip.members?.[0] || 'Owner'),
+            date: it.date,
+            createdAt: it.createdAt || Date.now(),
+          })),
+        }),
+      });
+      if (res.ok) {
+        const data: SharedFolderPayload = await res.json();
+        updateTrip(activeTrip.id, { inviteCode: data.code, members: data.members });
+        setSharedFolder(data);
+        setIsInviteSheetOpen(true);
+      }
+    } catch (e) {
+      console.error('Failed to publish shared folder:', e);
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleCopyInviteLink = async (code: string) => {
+    const link = `${window.location.origin}/?join=${code}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setInviteCopied(true);
+      setTimeout(() => setInviteCopied(false), 2000);
+    } catch (e) {}
+  };
+
+  const handleJoinSharedFolder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setJoinError('');
+    const code = joinCodeInput.trim().toUpperCase();
+    const name = joinNameInput.trim() || 'Guest';
+    if (!code) {
+      setJoinError('Required');
+      return;
+    }
+    setIsSyncing(true);
+    try {
+      const res = await fetch(`/api/folders/${encodeURIComponent(code)}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) {
+        setJoinError('Invalid');
+        return;
+      }
+      const data: SharedFolderPayload = await res.json();
+      setCurrentMemberName(name);
+      setSharedFolder(data);
+      setIsJoinModalOpen(false);
+    } catch (err) {
+      setJoinError('Offline');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const syncSharedExpensesToLocal = (data: SharedFolderPayload) => {
+    const matchedTrip = trips.find(t => t.inviteCode === data.code || t.id === data.id);
+    if (!matchedTrip) return;
+
+    updateTrip(matchedTrip.id, { members: data.members, inviteCode: data.code });
+    (data.expenses || []).forEach(sh => {
+      const alreadyExists = expenses.some(
+        e => e.id === sh.id || (e.tripId === matchedTrip.id && e.title === sh.title && Math.abs(e.amount - sh.amount) < 0.001 && e.date === sh.date)
+      );
+      if (!alreadyExists) {
+        addExpense({
+          title: sh.title,
+          amount: sh.amount,
+          currency: sh.currency || 'USD',
+          type: 'EXPENSE',
+          categoryId: 'cat-travel',
+          categoryName: matchedTrip.category || 'Travel',
+          categoryIcon: matchedTrip.category?.toLowerCase() || 'plane',
+          categoryColor: '#4A99E9',
+          date: sh.date,
+          paymentMethod: 'Cash',
+          paidBy: sh.paidBy,
+          tripId: matchedTrip.id,
+          notes: `Shared · ${sh.paidBy}`,
+        });
+      }
+    });
+  };
+
+  const handleRefreshSharedFolder = async (code: string) => {
+    setIsSyncing(true);
+    try {
+      const res = await fetch(`/api/folders/${encodeURIComponent(code)}`);
+      if (res.ok) {
+        const data: SharedFolderPayload = await res.json();
+        setSharedFolder(data);
+        syncSharedExpensesToLocal(data);
+      }
+    } catch (e) {} finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleAddSharedExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sharedFolder) return;
+    const amt = parseFloat(sharedExpAmount);
+    if (!sharedExpTitle.trim() || isNaN(amt) || amt <= 0) return;
+
+    setIsSyncing(true);
+    try {
+      const res = await fetch(`/api/folders/${encodeURIComponent(sharedFolder.code)}/expenses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: sharedExpTitle.trim(),
+          amount: amt,
+          currency: sharedFolder.currency,
+          paidBy: currentMemberName,
+          date: getTodayDateString(),
+        }),
+      });
+      if (res.ok) {
+        const data: SharedFolderPayload = await res.json();
+        setSharedFolder(data);
+        syncSharedExpensesToLocal(data);
+        setSharedExpTitle('');
+        setSharedExpAmount('');
+      }
+    } catch (e) {} finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleDeleteSharedExpense = async (expId: string) => {
+    if (!sharedFolder) return;
+    setIsSyncing(true);
+    try {
+      const res = await fetch(`/api/folders/${encodeURIComponent(sharedFolder.code)}/expenses/${encodeURIComponent(expId)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        const data: SharedFolderPayload = await res.json();
+        setSharedFolder(data);
+      }
+    } catch (e) {} finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleAddLocalMember = async () => {
+    if (!activeTrip) return;
+    const clean = newMemberName.trim().slice(0, 30);
+    if (!clean) return;
+    const existing = activeTrip.members || [];
+    const nextMembers = existing.includes(clean) ? existing : [...existing, clean];
+    updateTrip(activeTrip.id, { members: nextMembers });
+
+    if (activeTrip.inviteCode) {
+      try {
+        await fetch(`/api/folders/${encodeURIComponent(activeTrip.inviteCode)}/join`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: clean }),
+        });
+      } catch (e) {}
+    }
+
+    setNewMemberName('');
+    setIsAddingMember(false);
+  };
 
   return (
     <div style={{ marginBottom: '16px' }}>
-      {/* 1. iOS 18 Section Header */}
+      {/* 1. iOS 18 Section Header with Join & Add */}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Folder size={18} color={accentColor} />
@@ -138,31 +383,55 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => (isSaving ? setIsCreateSavingFolderOpen(true) : setIsCreateExpenseFolderOpen(true))}
-          style={{
-            padding: '6px 14px',
-            borderRadius: '10px',
-            border: 'none',
-            backgroundColor: accentColor,
-            color: '#FFFFFF',
-            fontSize: '12px',
-            fontWeight: 800,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            cursor: 'pointer',
-            boxShadow: `0 2px 8px ${hexToRgba(accentColor, 0.3)}`,
-            transition: 'all 0.15s ease',
-          }}
-        >
-          <Plus size={14} />
-          <span>Add</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setJoinError('');
+              setIsJoinModalOpen(true);
+            }}
+            style={{
+              padding: '6px 12px',
+              borderRadius: '10px',
+              border: defaultBorder,
+              backgroundColor: 'var(--pill-bg)',
+              color: 'var(--text-primary)',
+              fontSize: '12px',
+              fontWeight: 700,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '5px',
+              cursor: 'pointer',
+            }}
+          >
+            <LogIn size={13} color={accentColor} />
+            <span>Join</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (isSaving ? setIsCreateSavingFolderOpen(true) : setIsCreateExpenseFolderOpen(true))}
+            style={{
+              padding: '6px 14px',
+              borderRadius: '10px',
+              border: 'none',
+              backgroundColor: accentColor,
+              color: '#FFFFFF',
+              fontSize: '12px',
+              fontWeight: 800,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              cursor: 'pointer',
+            }}
+          >
+            <Plus size={14} />
+            <span>Add</span>
+          </button>
+        </div>
       </div>
 
-      {/* 2. iOS 18 Bento Horizontal Carousel (No redundant twin cards!) */}
+      {/* 2. iOS 18 Bento Horizontal Carousel */}
       <div
         style={{
           display: 'flex',
@@ -174,25 +443,23 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
           WebkitOverflowScrolling: 'touch',
         }}
       >
-        {/* Card 1: General Living Expenses Envelope (Current Month) */}
+        {/* Card 1: General Envelope */}
         <div
           onClick={() => setSelectedTripId(selectedTripId === 'GENERAL' ? null : 'GENERAL')}
           style={{
-            width: '126px',
-            minWidth: '126px',
+            width: '136px',
+            minWidth: '136px',
             padding: '12px 14px',
-            borderRadius: '18px',
-            border: (selectedTripId === 'GENERAL' || selectedTripId === null) ? `2px solid ${accentColor}` : defaultBorder,
-            backgroundColor: cardBg,
+            borderRadius: '20px',
+            border: (selectedTripId === 'GENERAL' || selectedTripId === null) ? `1.5px solid ${accentColor}` : defaultBorder,
+            backgroundColor: (selectedTripId === 'GENERAL' || selectedTripId === null)
+              ? hexToRgba(accentColor, isDark ? 0.14 : 0.08)
+              : cardBg,
             cursor: 'pointer',
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            boxShadow: (selectedTripId === 'GENERAL' || selectedTripId === null)
-              ? `0 4px 14px ${hexToRgba(accentColor, isDark ? 0.25 : 0.15)}`
-              : '0 2px 8px rgba(0, 0, 0, 0.04)',
-            transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-            transform: (selectedTripId === 'GENERAL' || selectedTripId === null) ? 'scale(1.02)' : 'none',
+            transition: 'all 0.16s cubic-bezier(0.4, 0, 0.2, 1)',
             flexShrink: 0,
           }}
         >
@@ -234,32 +501,31 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
           </div>
         </div>
 
-        {/* Dynamic Trip / Vault Folder Cards (Strictly Current Month Metrics) */}
+        {/* Dynamic Trip / Shared Folder Bento Cards */}
         {visibleTrips.map((t, idx) => {
           const isSelected = selectedTripId === t.id;
           const cardColor = folderColors[idx % folderColors.length];
           const metrics = getFolderMetrics(t);
+          const memberCount = t.members?.length || 0;
 
           return (
             <div
               key={t.id}
               onClick={() => setSelectedTripId(isSelected ? null : t.id)}
               style={{
-                width: '142px',
-                minWidth: '142px',
+                width: '154px',
+                minWidth: '154px',
                 padding: '12px 14px',
-                borderRadius: '18px',
-                border: isSelected ? `2px solid ${cardColor}` : defaultBorder,
-                backgroundColor: cardBg,
+                borderRadius: '20px',
+                border: isSelected ? `1.5px solid ${cardColor}` : defaultBorder,
+                backgroundColor: isSelected
+                  ? hexToRgba(cardColor, isDark ? 0.14 : 0.08)
+                  : cardBg,
                 cursor: 'pointer',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                boxShadow: isSelected
-                  ? `0 4px 14px ${hexToRgba(cardColor, isDark ? 0.25 : 0.15)}`
-                  : '0 2px 8px rgba(0, 0, 0, 0.04)',
-                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                transform: isSelected ? 'scale(1.02)' : 'none',
+                transition: 'all 0.16s cubic-bezier(0.4, 0, 0.2, 1)',
                 flexShrink: 0,
               }}
             >
@@ -279,21 +545,30 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                   <CategoryIconRenderer icon={t.category.toLowerCase()} size={16} color={cardColor} />
                 </div>
 
-                <span
-                  style={{
-                    fontSize: '10px',
-                    fontWeight: 700,
-                    color: metrics.progress >= 100 ? '#ED6C6C' : 'var(--text-muted)',
-                  }}
-                >
-                  {metrics.progress}%
-                </span>
+                {(memberCount > 0 || t.inviteCode) && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '3px',
+                      fontSize: '10px',
+                      fontWeight: 700,
+                      color: cardColor,
+                      backgroundColor: hexToRgba(cardColor, 0.14),
+                      padding: '2px 6px',
+                      borderRadius: '6px',
+                    }}
+                  >
+                    <Users size={10} />
+                    <span>{memberCount || 1}</span>
+                  </span>
+                )}
               </div>
 
               <div style={{ marginTop: '10px' }}>
                 <div
                   style={{
-                    fontSize: '13px',
+                    fontSize: '14px',
                     fontWeight: 800,
                     color: 'var(--text-primary)',
                     letterSpacing: '-0.2px',
@@ -301,7 +576,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                   }}
-                  title={t.name}
                 >
                   {t.name}
                 </div>
@@ -321,7 +595,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                   {formatCurrency(metrics.spentUSD, currency)} / {formatCurrency(metrics.budgetUSD, currency)}
                 </div>
 
-                {/* Sleek iOS Micro Progress Bar */}
                 <div
                   style={{
                     height: '4px',
@@ -353,7 +626,7 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
             width: '96px',
             minWidth: '96px',
             padding: '12px 14px',
-            borderRadius: '18px',
+            borderRadius: '20px',
             border: `1.5px dashed ${isDark ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.16)'}`,
             backgroundColor: isDark ? 'rgba(255, 255, 255, 0.02)' : 'rgba(0, 0, 0, 0.02)',
             cursor: 'pointer',
@@ -362,7 +635,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
             alignItems: 'center',
             justifyContent: 'center',
             gap: '8px',
-            transition: 'all 0.15s ease',
             flexShrink: 0,
           }}
           title="Create"
@@ -432,29 +704,24 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
         </div>
       )}
 
-      {/* 4. REDESIGNED iOS 18 Compact & Optically Balanced Active Folder Capsule */}
+      {/* 4. Active Folder Capsule & Collaboration Controls */}
       {activeTrip && activeMetrics && (
         <div
           style={{
             marginTop: '12px',
-            padding: '12px 16px',
-            borderRadius: '18px',
+            padding: '14px 16px',
+            borderRadius: '20px',
             border: `1px solid ${hexToRgba(activeColor, isDark ? 0.35 : 0.25)}`,
             backgroundColor: cardBg,
-            boxShadow: isDark
-              ? `0 4px 14px ${hexToRgba(activeColor, 0.15)}`
-              : '0 2px 10px rgba(0, 0, 0, 0.05)',
           }}
         >
-          {/* Main Content: Left info with inline pill, Right compact actions */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-            {/* Left: Icon Badge + Title + Inline Left Pill + Dates */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
               <div
                 style={{
                   width: '36px',
                   height: '36px',
-                  borderRadius: '11px',
+                  borderRadius: '10px',
                   backgroundColor: hexToRgba(activeColor, isDark ? 0.2 : 0.12),
                   color: activeColor,
                   display: 'flex',
@@ -503,9 +770,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                     color: 'var(--text-muted)',
                     fontWeight: 600,
                     marginTop: '2px',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
                   }}
                 >
                   {formatFolderDate(activeTrip.startDate)} – {formatFolderDate(activeTrip.endDate)} • Budget {formatCurrency(activeMetrics.budgetUSD, currency)}
@@ -513,7 +777,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
               </div>
             </div>
 
-            {/* Right: Tightly Grouped Action Buttons */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
               <button
                 type="button"
@@ -523,14 +786,13 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                   alignItems: 'center',
                   gap: '4px',
                   padding: '6px 12px',
-                  borderRadius: '9px',
+                  borderRadius: '10px',
                   border: 'none',
                   backgroundColor: activeColor,
                   color: '#FFFFFF',
                   fontSize: '11px',
                   fontWeight: 800,
                   cursor: 'pointer',
-                  boxShadow: `0 2px 6px ${hexToRgba(activeColor, 0.25)}`,
                 }}
               >
                 <Plus size={13} />
@@ -543,9 +805,9 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                 style={{
                   width: '30px',
                   height: '30px',
-                  borderRadius: '9px',
+                  borderRadius: '10px',
                   border: defaultBorder,
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
+                  backgroundColor: 'var(--pill-bg)',
                   color: 'var(--text-secondary)',
                   cursor: 'pointer',
                   display: 'flex',
@@ -560,16 +822,16 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
               <button
                 type="button"
                 onClick={() => {
-                  if (window.confirm(`Delete folder "${activeTrip.name}"?`)) {
+                  if (window.confirm(`Delete "${activeTrip.name}"?`)) {
                     deleteTrip(activeTrip.id);
                   }
                 }}
                 style={{
                   width: '30px',
                   height: '30px',
-                  borderRadius: '9px',
+                  borderRadius: '10px',
                   border: '1px solid rgba(237, 108, 108, 0.25)',
-                  backgroundColor: isDark ? 'rgba(237, 108, 108, 0.12)' : 'rgba(237, 108, 108, 0.08)',
+                  backgroundColor: 'rgba(237, 108, 108, 0.12)',
                   color: '#ED6C6C',
                   cursor: 'pointer',
                   display: 'flex',
@@ -587,9 +849,9 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                 style={{
                   width: '30px',
                   height: '30px',
-                  borderRadius: '9px',
+                  borderRadius: '10px',
                   border: defaultBorder,
-                  backgroundColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
+                  backgroundColor: 'var(--pill-bg)',
                   color: 'var(--text-muted)',
                   cursor: 'pointer',
                   display: 'flex',
@@ -603,7 +865,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
             </div>
           </div>
 
-          {/* Micro Progress Bar */}
           <div
             style={{
               height: '4px',
@@ -622,6 +883,597 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                 transition: 'width 0.25s ease',
               }}
             />
+          </div>
+
+          {/* Members & Real Invite/Sync Row */}
+          <div
+            style={{
+              marginTop: '12px',
+              paddingTop: '10px',
+              borderTop: defaultBorder,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <Users size={13} color={activeColor} />
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-secondary)' }}>
+                  Members
+                </span>
+                {activeTrip.inviteCode && (
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      fontSize: '10px',
+                      fontWeight: 800,
+                      padding: '2px 6px',
+                      borderRadius: '6px',
+                      backgroundColor: hexToRgba(activeColor, 0.16),
+                      color: activeColor,
+                    }}
+                  >
+                    {activeTrip.inviteCode}
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={handleShareAndInvite}
+                  disabled={isSyncing}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    border: `1px solid ${hexToRgba(activeColor, 0.4)}`,
+                    backgroundColor: hexToRgba(activeColor, 0.14),
+                    color: activeColor,
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <Share2 size={11} />
+                  <span>Invite</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsAddingMember(prev => !prev)}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '8px',
+                    border: defaultBorder,
+                    backgroundColor: 'var(--pill-bg)',
+                    color: 'var(--text-primary)',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <UserPlus size={11} />
+                  <span>Add</span>
+                </button>
+              </div>
+            </div>
+
+            {isAddingMember && (
+              <div style={{ display: 'flex', gap: '6px' }}>
+                <input
+                  type="text"
+                  value={newMemberName}
+                  onChange={(e) => setNewMemberName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddLocalMember();
+                    }
+                  }}
+                  placeholder="Name"
+                  style={{
+                    flex: 1,
+                    padding: '6px 10px',
+                    borderRadius: '10px',
+                    border: defaultBorder,
+                    backgroundColor: 'var(--pill-bg)',
+                    color: 'var(--text-primary)',
+                    fontSize: '12px',
+                    outline: 'none',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={handleAddLocalMember}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    backgroundColor: activeColor,
+                    color: '#FFFFFF',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Save
+                </button>
+              </div>
+            )}
+
+            {activeTrip.members && activeTrip.members.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {activeTrip.members.map((member) => {
+                  const memberSpentUSD = activeMetrics.folderItems
+                    .filter((item: any) => item.paidBy === member)
+                    .reduce((sum: number, item: any) => sum + item.amount, 0);
+
+                  return (
+                    <div
+                      key={member}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '4px 8px',
+                        borderRadius: '10px',
+                        backgroundColor: 'var(--pill-bg)',
+                        border: defaultBorder,
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <span>{member}</span>
+                      <span className="tabular-nums" style={{ color: activeColor }}>
+                        {formatCurrency(memberSpentUSD, currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = (activeTrip.members || []).filter(m => m !== member);
+                          updateTrip(activeTrip.id, { members: next });
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: 'var(--text-muted)',
+                          cursor: 'pointer',
+                          padding: 0,
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                        title="Remove"
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 5. JOIN SHARED FOLDER MODAL */}
+      {isJoinModalOpen && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+            zIndex: 110,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+          }}
+          onClick={() => setIsJoinModalOpen(false)}
+        >
+          <form
+            onSubmit={handleJoinSharedFolder}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '380px',
+              backgroundColor: '#161618',
+              borderRadius: '24px',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              padding: '20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <LogIn size={18} color="#4A99E9" />
+                <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#F5F5F7', margin: 0 }}>Join</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsJoinModalOpen(false)}
+                style={{ background: 'none', border: 'none', color: '#8E8E93', cursor: 'pointer' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              value={joinCodeInput}
+              onChange={(e) => setJoinCodeInput(e.target.value.toUpperCase())}
+              placeholder="Code"
+              maxLength={10}
+              required
+              style={{
+                width: '100%',
+                height: '44px',
+                padding: '0 14px',
+                borderRadius: '12px',
+                backgroundColor: '#1E1E21',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                color: '#FFFFFF',
+                fontSize: '16px',
+                fontWeight: 800,
+                letterSpacing: '0.1em',
+                textAlign: 'center',
+                outline: 'none',
+              }}
+            />
+
+            <input
+              type="text"
+              value={joinNameInput}
+              onChange={(e) => setJoinNameInput(e.target.value)}
+              placeholder="Name"
+              maxLength={30}
+              required
+              style={{
+                width: '100%',
+                height: '44px',
+                padding: '0 14px',
+                borderRadius: '12px',
+                backgroundColor: '#1E1E21',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                color: '#FFFFFF',
+                fontSize: '14px',
+                fontWeight: 600,
+                outline: 'none',
+              }}
+            />
+
+            {joinError && (
+              <div style={{ fontSize: '12px', color: '#ED6C6C', fontWeight: 700, textAlign: 'center' }}>
+                {joinError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isSyncing}
+              style={{
+                height: '46px',
+                borderRadius: '12px',
+                border: 'none',
+                backgroundColor: '#4A99E9',
+                color: '#FFFFFF',
+                fontSize: '15px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Join
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* 6. INVITE / SHARED WORKSPACE MODAL (Live Multi-User Interaction) */}
+      {(isInviteSheetOpen || sharedFolder) && sharedFolder && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.72)',
+            zIndex: 110,
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'center',
+          }}
+          onClick={() => {
+            setIsInviteSheetOpen(false);
+            setSharedFolder(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '440px',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+              backgroundColor: '#161618',
+              borderTopLeftRadius: '24px',
+              borderTopRightRadius: '24px',
+              border: '1px solid rgba(255, 255, 255, 0.08)',
+              borderBottom: 'none',
+              padding: '16px 18px 28px 18px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Users size={18} color="#4A99E9" />
+                <span style={{ fontSize: '16px', fontWeight: 700, color: '#F5F5F7' }}>
+                  {sharedFolder.name}
+                </span>
+                <span
+                  className="tabular-nums"
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(74, 153, 233, 0.16)',
+                    color: '#4A99E9',
+                  }}
+                >
+                  {sharedFolder.code}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  onClick={() => handleRefreshSharedFolder(sharedFolder.code)}
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '10px',
+                    backgroundColor: '#1E1E21',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    color: '#4A99E9',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                  title="Sync"
+                >
+                  <RefreshCw size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsInviteSheetOpen(false);
+                    setSharedFolder(null);
+                  }}
+                  style={{
+                    width: '32px',
+                    height: '32px',
+                    borderRadius: '10px',
+                    backgroundColor: '#1E1E21',
+                    border: '1px solid rgba(255, 255, 255, 0.08)',
+                    color: '#8E8E93',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {/* Invite Link & Code Box */}
+            <div
+              style={{
+                backgroundColor: '#1E1E21',
+                borderRadius: '14px',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                padding: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '10px', fontWeight: 700, color: '#8E8E93', textTransform: 'uppercase' }}>
+                  Code
+                </div>
+                <div className="tabular-nums" style={{ fontSize: '20px', fontWeight: 800, color: '#FFFFFF', letterSpacing: '0.08em' }}>
+                  {sharedFolder.code}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleCopyInviteLink(sharedFolder.code)}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: inviteCopied ? '#30D158' : '#4A99E9',
+                  color: '#FFFFFF',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  cursor: 'pointer',
+                }}
+              >
+                {inviteCopied ? <Check size={14} /> : <Copy size={14} />}
+                <span>{inviteCopied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+
+            {/* Members Chips */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {(sharedFolder.members || []).map((m) => {
+                const mSum = (sharedFolder.expenses || [])
+                  .filter(e => e.paidBy === m)
+                  .reduce((s, e) => s + e.amount, 0);
+                return (
+                  <span
+                    key={m}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '10px',
+                      backgroundColor: '#1E1E21',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                      color: '#F5F5F7',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <span>{m}</span>
+                    <span className="tabular-nums" style={{ color: '#4A99E9', fontWeight: 700 }}>
+                      {formatCurrency(mSum, currency)}
+                    </span>
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* Interactive Shared Expense Quick Add (For Invited People & Owner) */}
+            <form
+              onSubmit={handleAddSharedExpense}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', width: '100%', boxSizing: 'border-box' }}
+            >
+              <input
+                type="text"
+                value={sharedExpTitle}
+                onChange={(e) => setSharedExpTitle(e.target.value)}
+                placeholder="Item"
+                required
+                style={{
+                  flex: 2,
+                  minWidth: 0,
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  height: '40px',
+                  padding: '0 12px',
+                  borderRadius: '12px',
+                  backgroundColor: '#1E1E21',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  color: '#FFFFFF',
+                  fontSize: '13px',
+                  outline: 'none',
+                }}
+              />
+              <input
+                type="number"
+                step="0.01"
+                value={sharedExpAmount}
+                onChange={(e) => setSharedExpAmount(e.target.value)}
+                placeholder="0.00"
+                required
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  height: '40px',
+                  padding: '0 10px',
+                  borderRadius: '12px',
+                  backgroundColor: '#1E1E21',
+                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  color: '#FFFFFF',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  outline: 'none',
+                }}
+              />
+              <button
+                type="submit"
+                disabled={isSyncing}
+                style={{
+                  padding: '0 14px',
+                  height: '40px',
+                  borderRadius: '12px',
+                  border: 'none',
+                  backgroundColor: '#4A99E9',
+                  color: '#FFFFFF',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                Add
+              </button>
+            </form>
+
+            {/* Shared Expenses Feed */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {(sharedFolder.expenses || []).length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '16px', color: '#8E8E93', fontSize: '12px' }}>
+                  Empty
+                </div>
+              ) : (
+                sharedFolder.expenses.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '10px 12px',
+                      borderRadius: '12px',
+                      backgroundColor: '#1E1E21',
+                      border: '1px solid rgba(255, 255, 255, 0.08)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '13px', fontWeight: 600, color: '#F5F5F7' }}>
+                        {item.title}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#8E8E93' }}>
+                        {item.paidBy} • {formatFolderDate(item.date)}
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span className="tabular-nums" style={{ fontSize: '13px', fontWeight: 700, color: '#4A99E9' }}>
+                        {formatCurrency(item.amount, currency)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSharedExpense(item.id)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#ED6C6C',
+                          cursor: 'pointer',
+                          padding: '2px',
+                          display: 'flex',
+                          alignItems: 'center',
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

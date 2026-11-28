@@ -16,6 +16,7 @@ export const AddExpenseModal: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
   const [dateStr, setDateStr] = useState(getTodayDateString());
   const [tripId, setTripId] = useState<string | undefined>(selectedTripId || undefined);
+  const [paidBy, setPaidBy] = useState<string | undefined>(undefined);
   const [notes, setNotes] = useState('');
   const [activeField, setActiveField] = useState<'title' | 'notes' | null>(null);
 
@@ -71,6 +72,7 @@ export const AddExpenseModal: React.FC = () => {
       setPaymentMethod('Cash');
       setDateStr(selectedDate || getTodayDateString());
       setTripId(selectedTripId || undefined);
+      setPaidBy(undefined);
       setItemCurrency(currency || 'USD');
     }
   }, [isAddExpenseOpen, selectedTripId, selectedDate, currency]);
@@ -111,6 +113,7 @@ export const AddExpenseModal: React.FC = () => {
       paymentMethod,
       notes: notes.trim().slice(0, 500),
       tripId: tripId,
+      paidBy: paidBy,
     });
   };
 
@@ -447,6 +450,40 @@ export const AddExpenseModal: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* Group Member Selector (shown when selected folder has members) */}
+        {(() => {
+          const activeFolder = trips.find(t => t.id === tripId);
+          if (!activeFolder?.members || activeFolder.members.length === 0) return null;
+          return (
+            <div>
+              <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
+                Member
+              </label>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
+                {activeFolder.members.map(member => {
+                  const isSelected = paidBy === member;
+                  return (
+                    <button
+                      key={member}
+                      type="button"
+                      className="glass-pill"
+                      onClick={() => setPaidBy(isSelected ? undefined : member)}
+                      style={{
+                        backgroundColor: isSelected ? 'var(--accent)' : 'var(--pill-bg)',
+                        borderColor: isSelected ? 'var(--accent)' : 'var(--border-glass)',
+                        color: isSelected ? '#FFFFFF' : 'var(--text-primary)',
+                        fontSize: '11px',
+                      }}
+                    >
+                      {member}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Notes Input with Voice & Cancel */}
         <div>

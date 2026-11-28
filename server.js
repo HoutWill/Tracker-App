@@ -122,10 +122,18 @@ const readExpenses = (req) => {
   }
 };
 
+// Helper for atomic file persistence (prevents file corruption from rapid concurrent requests)
+const atomicWriteFileSync = (filePath, data) => {
+  const tmpPath = `${filePath}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+  const serialized = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+  fs.writeFileSync(tmpPath, serialized, 'utf8');
+  fs.renameSync(tmpPath, filePath);
+};
+
 // Helper to write DB for specific guest
 const writeExpenses = (req, data) => {
   const file = getDbFilePath(req);
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  atomicWriteFileSync(file, data);
 };
 
 // REST API Endpoints with Anonymous Guest Isolation
@@ -312,7 +320,7 @@ const readUsers = () => {
   } catch (e) { return []; }
 };
 const writeUsers = (users) => {
-  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+  atomicWriteFileSync(USERS_FILE, users);
 };
 
 // Security: Email Regex Validator
@@ -459,18 +467,161 @@ app.post('/api/sync', (req, res) => {
       updatedAt: Date.now(),
     };
 
-    fs.writeFileSync(accountFile, JSON.stringify(updated, null, 2));
+    atomicWriteFileSync(accountFile, updated);
 
     // Also write expenses to expenses_ clean file for backwards compatibility
     if (payload.expenses) {
       const expFile = path.join(DATA_DIR, `expenses_${cleanId}.json`);
-      fs.writeFileSync(expFile, JSON.stringify(payload.expenses, null, 2));
+      atomicWriteFileSync(expFile, payload.expenses);
     }
 
     res.json({ success: true, updatedAt: updated.updatedAt });
   } catch (e) {
     res.status(500).json({ error: 'Failed to sync data' });
   }
+});
+
+// Shared Folder Collaboration API (Invite, Join & Multi-User Interaction)
+const SHARED_FOLDERS_FILE = path.join(DATA_DIR, 'shared_folders.json');
+const readSharedFolders = () => {
+  try {
+    if (!fs.existsSync(SHARED_FOLDERS_FILE)) return {};
+    return JSON.parse(fs.readFileSync(SHARED_FOLDERS_FILE, 'utf8'));
+  } catch (e) { return {}; }
+};
+const writeSharedFolders = (foldersMap) => {
+  atomicWriteFileSync(SHARED_FOLDERS_FILE, foldersMap);
+};
+
+const generateInviteCode = () => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return code;
+};
+
+app.post('/api/folders/share', (req, res) => {
+  try {
+    const { folder, expenses = [] } = req.body || {};
+    if (!folder || !folder.name) {
+      return res.status(400).json({ error: 'Folder required' });
+    }
+    const folders = readSharedFolders();
+    const existingCode = folder.inviteCode && folders[folder.inviteCode] ? folder.inviteCode : null;
+    const code = existingCode || generateInviteCode();
+
+    const prev = folders[code] || { expenses: [], members: [] };
+    const mergedMembers = Array.from(new Set([...(prev.members || []), ...(folder.members || [])].filter(Boolean)));
+    const existingIds = new Set((prev.expenses || []).map(e => e.id));
+    const mergedExpenses = [
+      ...(prev.expenses || []),
+      ...(Array.isArray(expenses) ? expenses.filter(e => !existingIds.has(e.id)) : []),
+    ].slice(0, 1000);
+
+    folders[code] = {
+      code,
+      id: folder.id,
+      name: String(folder.name).slice(0, 60),
+      category: folder.category || 'Travel',
+      budget: Number(folder.budget) || 0,
+      currency: folder.currency === 'KHR' ? 'KHR' : 'USD',
+      startDate: folder.startDate || '',
+      endDate: folder.endDate || '',
+      members: mergedMembers,
+      expenses: mergedExpenses,
+      updatedAt: Date.now(),
+    };
+
+    writeSharedFolders(folders);
+    res.json(folders[code]);
+  } catch (e) {
+    res.status(500).json({ error: 'Failed to share folder' });
+  }
+});
+
+app.get('/api/folders/:code', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const folders = readSharedFolders();
+  const folder = folders[code];
+  if (!folder) {
+    return res.status(404).json({ error: 'Folder not found' });
+  }
+  res.json(folder);
+});
+
+app.post('/api/folders/:code/join', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const memberName = String(req.body?.name || '').trim().slice(0, 30);
+  if (!memberName) {
+    return res.status(400).json({ error: 'Name required' });
+  }
+  const folders = readSharedFolders();
+  const folder = folders[code];
+  if (!folder) {
+    return res.status(404).json({ error: 'Folder not found' });
+  }
+  if (!folder.members.includes(memberName)) {
+    folder.members.push(memberName);
+  }
+  folder.updatedAt = Date.now();
+  writeSharedFolders(folders);
+  res.json(folder);
+});
+
+app.post('/api/folders/:code/expenses', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const folders = readSharedFolders();
+  const folder = folders[code];
+  if (!folder) {
+    return res.status(404).json({ error: 'Folder not found' });
+  }
+  const { title, amount, currency, paidBy, date } = req.body || {};
+  const parsedAmount = typeof amount === 'number' ? amount : parseFloat(amount);
+  if (isNaN(parsedAmount) || !isFinite(parsedAmount) || parsedAmount <= 0) {
+    return res.status(400).json({ error: 'Valid amount required' });
+  }
+  const cleanTitle = String(title || '').trim().slice(0, 100);
+  if (!cleanTitle) {
+    return res.status(400).json({ error: 'Title required' });
+  }
+  const cleanPaidBy = String(paidBy || 'Guest').trim().slice(0, 30);
+  const cleanDate = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date)
+    ? date.slice(0, 10)
+    : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Phnom_Penh' }).format(new Date());
+
+  const newExp = {
+    id: 'sh-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    title: cleanTitle,
+    amount: parsedAmount,
+    currency: currency === 'KHR' ? 'KHR' : 'USD',
+    paidBy: cleanPaidBy,
+    date: cleanDate,
+    createdAt: Date.now(),
+  };
+
+  if (!folder.members.includes(cleanPaidBy)) {
+    folder.members.push(cleanPaidBy);
+  }
+  folder.expenses = [newExp, ...(folder.expenses || [])].slice(0, 1000);
+  folder.updatedAt = Date.now();
+  writeSharedFolders(folders);
+  res.status(201).json(folder);
+});
+
+app.delete('/api/folders/:code/expenses/:expId', (req, res) => {
+  const code = String(req.params.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const expId = String(req.params.expId || '').trim();
+  const folders = readSharedFolders();
+  const folder = folders[code];
+  if (!folder) {
+    return res.status(404).json({ error: 'Folder not found' });
+  }
+  folder.expenses = (folder.expenses || []).filter(e => e.id !== expId);
+  folder.updatedAt = Date.now();
+  writeSharedFolders(folders);
+  res.json(folder);
 });
 
 // Serve static frontend bundle from dist/

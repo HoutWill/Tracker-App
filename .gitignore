@@ -1,1 +1,11 @@
 node_modules
+
+# Runtime data
+data/*.json
+
+# Build output
+dist/
+
+# Env files
+.env
+.env.local
