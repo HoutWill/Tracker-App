@@ -89,7 +89,6 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
   const [isAddingMember, setIsAddingMember] = useState<boolean>(false);
   const [newMemberName, setNewMemberName] = useState<string>('');
   const [inviteCopied, setInviteCopied] = useState<boolean>(false);
-  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
 
   // Shared Folder Invite & Join States
   const [isInviteSheetOpen, setIsInviteSheetOpen] = useState<boolean>(false);
@@ -266,76 +265,60 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
   const defaultBorder = isDark ? '1px solid rgba(255, 255, 255, 0.08)' : '1px solid rgba(0, 0, 0, 0.08)';
   const trackBg = isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.06)';
 
-  const handleCopyOrCreateCode = async (targetTrip: TripFolder) => {
-    let code = targetTrip.inviteCode;
-    if (!code) {
-      const metrics = getFolderMetrics(targetTrip);
-      setIsSyncing(true);
-      try {
-        const res = await fetch('/api/folders/share', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            folder: targetTrip,
-            expenses: metrics.folderItems.map((it: any) => ({
-              id: it.id,
-              title: it.title,
-              amount: it.amount,
-              currency: it.currency || 'USD',
-              paidBy: it.paidBy || (targetTrip.members?.[0] || 'Owner'),
-              date: it.date,
-              createdAt: it.createdAt || Date.now(),
-            })),
-          }),
-        });
-        if (res.ok) {
-          const data: SharedFolderPayload = await res.json();
-          code = data.code;
-          updateTrip(targetTrip.id, { inviteCode: data.code, members: data.members });
-        }
-      } catch (e) {} finally {
-        setIsSyncing(false);
-      }
-    }
-    if (code) {
-      try {
-        await navigator.clipboard.writeText(code);
-        setCopiedCodeId(targetTrip.id);
-        setTimeout(() => setCopiedCodeId(null), 1800);
-      } catch (e) {}
-    }
-  };
-
-  // Publish / Sync Folder to Server and Open Invite Sheet
+  // Open Info Sheet immediately & sync with server in background
   const handleShareAndInvite = async (targetTrip: TripFolder) => {
     const metrics = getFolderMetrics(targetTrip);
+    const localExpenses: SharedExpenseItem[] = metrics.folderItems.map((it: any) => ({
+      id: it.id,
+      title: it.title,
+      amount: it.amount,
+      currency: it.currency || 'USD',
+      paidBy: it.paidBy || (targetTrip.members?.[0] || 'Owner'),
+      date: it.date,
+      createdAt: it.createdAt || Date.now(),
+    }));
+
+    // 1. Open Info modal immediately (works offline & on mobile with 0ms lag)
+    const fallbackCode = targetTrip.inviteCode || targetTrip.id.slice(-6).toUpperCase();
+    const initialPayload: SharedFolderPayload = {
+      code: fallbackCode,
+      id: targetTrip.id,
+      name: targetTrip.name,
+      category: targetTrip.category,
+      budget: targetTrip.budget,
+      currency: targetTrip.currency,
+      startDate: targetTrip.startDate,
+      endDate: targetTrip.endDate,
+      members: targetTrip.members || [],
+      expenses: localExpenses,
+      updatedAt: Date.now(),
+    };
+    setCurrentMemberName(targetTrip.members?.[0] || 'Owner');
+    setSharedFolder(initialPayload);
+    setIsInviteSheetOpen(true);
+
+    // 2. Sync with backend in background
     setIsSyncing(true);
     try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
       const res = await fetch('/api/folders/share', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           folder: targetTrip,
-          expenses: metrics.folderItems.map((it: any) => ({
-            id: it.id,
-            title: it.title,
-            amount: it.amount,
-            currency: it.currency || 'USD',
-            paidBy: it.paidBy || (targetTrip.members?.[0] || 'Owner'),
-            date: it.date,
-            createdAt: it.createdAt || Date.now(),
-          })),
+          expenses: localExpenses,
         }),
       });
+      clearTimeout(timer);
       if (res.ok) {
         const data: SharedFolderPayload = await res.json();
         updateTrip(targetTrip.id, { inviteCode: data.code, members: data.members });
-        setCurrentMemberName(targetTrip.members?.[0] || 'Owner');
         setSharedFolder(data);
-        setIsInviteSheetOpen(true);
       }
     } catch (e) {
-      console.error('Failed to publish shared folder:', e);
+      // Fallback already displayed
     } finally {
       setIsSyncing(false);
     }
@@ -788,29 +771,29 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleShareAndInvite(t);
                       }}
-                      disabled={isSyncing}
                       style={{
-                        width: '30px',
-                        height: '30px',
-                        borderRadius: '9px',
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '10px',
                         border: `1px solid ${hexToRgba(itemColor, 0.35)}`,
                         backgroundColor: hexToRgba(itemColor, 0.14),
                         color: itemColor,
                         cursor: 'pointer',
+                        touchAction: 'manipulation',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                       title="Info"
                     >
-                      <Info size={14} />
+                      <Info size={15} />
                     </button>
 
                     <button
@@ -820,20 +803,21 @@ export const TripFolderBar: React.FC<TripFolderBarProps> = ({ type = 'EXPENSE', 
                         setSelectedTripForEdit(t);
                       }}
                       style={{
-                        width: '30px',
-                        height: '30px',
-                        borderRadius: '9px',
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '10px',
                         border: defaultBorder,
                         backgroundColor: 'var(--pill-bg)',
                         color: 'var(--text-secondary)',
                         cursor: 'pointer',
+                        touchAction: 'manipulation',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
                       }}
                       title="Edit"
                     >
-                      <Edit3 size={13} />
+                      <Edit3 size={14} />
                     </button>
                   </div>
                 </div>
