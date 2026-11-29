@@ -66,6 +66,7 @@ export const CategoryIconRenderer: React.FC<Props> = ({ icon, size = 16, color =
     case 'restaurant-outline':
     case 'utensils':
     case 'food':
+    case 'dinner':
       return <Utensils {...props} />;
     case 'cafe-outline':
     case 'coffee':
@@ -165,6 +166,8 @@ export const CategoryIconRenderer: React.FC<Props> = ({ icon, size = 16, color =
     case 'briefcase':
     case 'salary':
     case 'income':
+    case 'project':
+    case 'work':
       return <Briefcase {...props} />;
     case 'book-open':
     case 'education':
@@ -193,6 +196,7 @@ export const CategoryIconRenderer: React.FC<Props> = ({ icon, size = 16, color =
       return <CreditCard {...props} />;
     case 'sparkles':
     case 'crypto':
+    case 'event':
       return <Sparkles {...props} />;
     case 'globe':
       return <Globe {...props} />;

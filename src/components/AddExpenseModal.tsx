@@ -71,7 +71,7 @@ export const AddExpenseModal: React.FC = () => {
       setCategoryId(expenseCategories[0]?.id || 'cat-food');
       setPaymentMethod('Cash');
       setDateStr(selectedDate || getTodayDateString());
-      setTripId(selectedTripId || undefined);
+      setTripId(selectedTripId && selectedTripId !== 'GENERAL' ? selectedTripId : undefined);
       setPaidBy(undefined);
       setItemCurrency(currency || 'USD');
     }
@@ -408,11 +408,11 @@ export const AddExpenseModal: React.FC = () => {
           />
         </div>
 
-        {/* Optional Trip Folder Selector */}
-        {trips.length > 0 && (
+        {/* Optional Plan Selector */}
+        {trips.filter(t => t.type !== 'SAVING').length > 0 && (
           <div>
             <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-              Folder
+              Plan
             </label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
               <button
@@ -428,7 +428,7 @@ export const AddExpenseModal: React.FC = () => {
               >
                 None
               </button>
-              {trips.map(t => {
+              {trips.filter(t => t.type !== 'SAVING').map(t => {
                 const isActive = tripId === t.id;
                 return (
                   <button

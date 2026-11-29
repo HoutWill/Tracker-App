@@ -30,7 +30,7 @@ export const AddSavingModal: React.FC = () => {
       setCategoryId(savingCategories[0]?.id || 'cat-saving-vault');
       setPaymentMethod('Bank');
       setDateStr(selectedDate || getTodayDateString());
-      setTripId(selectedTripId || undefined);
+      setTripId(selectedTripId && selectedTripId !== 'GENERAL' ? selectedTripId : undefined);
       setItemCurrency(currency || 'USD');
     }
   }, [isAddSavingOpen, selectedTripId, selectedDate, currency]);

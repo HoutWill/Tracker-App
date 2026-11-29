@@ -1,18 +1,32 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
 import { getTodayDateString } from '../services/storageService';
-import { X, Check, Plane, Users, PartyPopper, FolderPlus } from 'lucide-react';
+import { X, Check, Plane, Users, PartyPopper, FolderPlus, Sparkles, Utensils, Briefcase, Gift, Layers } from 'lucide-react';
 
 export const CreateExpenseFolderModal: React.FC = () => {
   const { isCreateExpenseFolderOpen, setIsCreateExpenseFolderOpen, addTrip, currency } = useExpenses();
 
   const [name, setName] = useState('Travel');
   const [category, setCategory] = useState('Travel');
-  const [budget, setBudget] = useState('300');
+  const [budget, setBudget] = useState(currency === 'KHR' ? '1200000' : '300');
+  const [budgetCurrency, setBudgetCurrency] = useState<'USD' | 'KHR'>(currency);
   const [daysCount, setDaysCount] = useState<number>(3);
   const [startDate, setStartDate] = useState(getTodayDateString());
   const [membersInput, setMembersInput] = useState<string>('');
   const [members, setMembers] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (isCreateExpenseFolderOpen) {
+      setName('Travel');
+      setCategory('Travel');
+      setBudgetCurrency(currency);
+      setBudget(currency === 'KHR' ? '1200000' : '300');
+      setDaysCount(3);
+      setStartDate(getTodayDateString());
+      setMembers([]);
+      setMembersInput('');
+    }
+  }, [isCreateExpenseFolderOpen, currency]);
 
   if (!isCreateExpenseFolderOpen) return null;
 
@@ -25,7 +39,7 @@ export const CreateExpenseFolderModal: React.FC = () => {
   const handleTemplateSelect = (templateName: string, iconCategory: string, defaultBudget: number, defaultDays: number) => {
     setName(templateName);
     setCategory(iconCategory);
-    setBudget(defaultBudget.toString());
+    setBudget((budgetCurrency === 'KHR' ? defaultBudget * 4000 : defaultBudget).toString());
     setDaysCount(defaultDays);
   };
 
@@ -38,19 +52,25 @@ export const CreateExpenseFolderModal: React.FC = () => {
       return;
     }
 
+    const budgetUSD = budgetCurrency === 'KHR' ? numBudget / 4000 : numBudget;
+    const pendingMember = membersInput.trim().slice(0, 30);
+    const finalMembers = pendingMember && !members.includes(pendingMember)
+      ? [...members, pendingMember]
+      : members;
+
     const safeStartDate = startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : getTodayDateString();
     const computedEnd = calculateEndDate(safeStartDate, Math.max(1, Math.min(daysCount, 365)));
 
     addTrip({
       name: cleanName,
       category: category,
-      budget: numBudget,
-      currency: currency,
+      budget: budgetUSD,
+      currency: budgetCurrency,
       startDate: safeStartDate,
       endDate: computedEnd,
       status: 'Active',
       type: 'EXPENSE',
-      members: members.length > 0 ? members : undefined,
+      members: finalMembers.length > 0 ? finalMembers : undefined,
     });
 
     setMembers([]);
@@ -60,8 +80,13 @@ export const CreateExpenseFolderModal: React.FC = () => {
 
   const templates = [
     { label: 'Travel', icon: Plane, cat: 'Travel', defaultB: 300, days: 3 },
-    { label: 'Team', icon: Users, cat: 'Team', defaultB: 150, days: 2 },
     { label: 'Party', icon: PartyPopper, cat: 'Party', defaultB: 100, days: 1 },
+    { label: 'Event', icon: Sparkles, cat: 'Event', defaultB: 200, days: 2 },
+    { label: 'Dinner', icon: Utensils, cat: 'Dinner', defaultB: 60, days: 1 },
+    { label: 'Team', icon: Users, cat: 'Team', defaultB: 150, days: 2 },
+    { label: 'Project', icon: Layers, cat: 'Project', defaultB: 500, days: 14 },
+    { label: 'Work', icon: Briefcase, cat: 'Work', defaultB: 250, days: 7 },
+    { label: 'Gift', icon: Gift, cat: 'Gift', defaultB: 80, days: 1 },
   ];
 
   return (
@@ -93,8 +118,8 @@ export const CreateExpenseFolderModal: React.FC = () => {
               <FolderPlus size={20} />
             </div>
             <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 800 }}>Folder</h3>
-              <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Organizer</span>
+              <h3 style={{ fontSize: '16px', fontWeight: 800 }}>Plan</h3>
+              <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>Budget</span>
             </div>
           </div>
           <button
@@ -111,7 +136,7 @@ export const CreateExpenseFolderModal: React.FC = () => {
           <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
             Templates
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginTop: '4px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginTop: '6px' }}>
             {templates.map(t => {
               const isActive = category === t.cat;
               const Icon = t.icon;
@@ -122,21 +147,22 @@ export const CreateExpenseFolderModal: React.FC = () => {
                   onClick={() => handleTemplateSelect(t.label, t.cat, t.defaultB, t.days)}
                   style={{
                     display: 'flex',
+                    flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    gap: '6px',
-                    padding: '8px',
+                    gap: '4px',
+                    padding: '8px 4px',
                     borderRadius: '10px',
                     border: isActive ? '1px solid var(--accent)' : '1px solid var(--border-glass)',
-                    backgroundColor: isActive ? 'rgba(46, 170, 220, 0.18)' : 'rgba(255, 255, 255, 0.05)',
+                    backgroundColor: isActive ? 'rgba(74, 153, 233, 0.18)' : 'rgba(255, 255, 255, 0.05)',
                     color: isActive ? 'var(--accent)' : 'var(--text-primary)',
-                    fontSize: '12px',
+                    fontSize: '11px',
                     fontWeight: isActive ? 800 : 600,
                     cursor: 'pointer',
                   }}
                 >
                   <Icon size={14} />
-                  {t.label}
+                  <span>{t.label}</span>
                 </button>
               );
             })}
@@ -172,7 +198,7 @@ export const CreateExpenseFolderModal: React.FC = () => {
         {/* Trip Duration Days Selector (Direct Input + Quick Pills) */}
         <div>
           <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Duration (Days)
+            Days
           </label>
           <div style={{ display: 'flex', gap: '6px', marginTop: '4px', alignItems: 'center' }}>
             <input
@@ -223,36 +249,95 @@ export const CreateExpenseFolderModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Trip Budget Input */}
+        {/* Trip Budget Input with Currency Switch */}
         <div>
           <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Budget ({currency})
+            Budget
           </label>
-          <input
-            type="number"
-            step="0.01"
-            value={budget}
-            onChange={e => setBudget(e.target.value)}
-            style={{
-              width: '100%',
-              height: '42px',
-              padding: '0 12px',
-              borderRadius: '10px',
-              border: '1px solid var(--border-glass)',
-              backgroundColor: 'rgba(255, 255, 255, 0.05)',
-              color: 'var(--text-primary)',
-              fontSize: '14px',
-              fontWeight: 700,
-              marginTop: '4px',
-              outline: 'none',
-            }}
-          />
+          <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+            <input
+              type="number"
+              step="0.01"
+              value={budget}
+              onChange={e => setBudget(e.target.value)}
+              style={{
+                flex: 1,
+                height: '42px',
+                padding: '0 12px',
+                borderRadius: '10px',
+                border: '1px solid var(--border-glass)',
+                backgroundColor: 'rgba(255, 255, 255, 0.05)',
+                color: 'var(--text-primary)',
+                fontSize: '14px',
+                fontWeight: 700,
+                outline: 'none',
+              }}
+            />
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                padding: '3px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--pill-bg)',
+                border: '1px solid var(--border-glass)',
+                width: '124px',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (budgetCurrency === 'KHR') {
+                    const n = parseFloat(budget);
+                    if (!isNaN(n) && n >= 1000) setBudget((n / 4000).toString());
+                  }
+                  setBudgetCurrency('USD');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '6px 0',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: budgetCurrency === 'USD' ? 'var(--accent)' : 'transparent',
+                  color: budgetCurrency === 'USD' ? '#FFFFFF' : 'var(--text-primary)',
+                  fontSize: '11px',
+                  fontWeight: budgetCurrency === 'USD' ? 800 : 600,
+                  cursor: 'pointer',
+                }}
+              >
+                $ USD
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (budgetCurrency === 'USD') {
+                    const n = parseFloat(budget);
+                    if (!isNaN(n) && n > 0 && n <= 100000) setBudget((n * 4000).toString());
+                  }
+                  setBudgetCurrency('KHR');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '6px 0',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: budgetCurrency === 'KHR' ? 'var(--accent)' : 'transparent',
+                  color: budgetCurrency === 'KHR' ? '#FFFFFF' : 'var(--text-primary)',
+                  fontSize: '11px',
+                  fontWeight: budgetCurrency === 'KHR' ? 800 : 600,
+                  cursor: 'pointer',
+                }}
+              >
+                ៛ KHR
+              </button>
+            </div>
+          </div>
         </div>
 
         {/* Start Date Input */}
         <div>
           <label style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)' }}>
-            Start Date
+            Date
           </label>
           <input
             type="date"

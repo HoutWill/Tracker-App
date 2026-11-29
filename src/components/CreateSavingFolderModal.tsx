@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
 import { getTodayDateString } from '../services/storageService';
 import { X, Check, PiggyBank, Shield, Target, Home, Laptop, Smartphone, Car, FolderPlus } from 'lucide-react';
@@ -11,6 +11,16 @@ export const CreateSavingFolderModal: React.FC = () => {
   const [budget, setBudget] = useState('2000');
   const [daysCount, setDaysCount] = useState<number>(30);
   const [startDate, setStartDate] = useState(getTodayDateString());
+
+  useEffect(() => {
+    if (isCreateSavingFolderOpen) {
+      setName('House');
+      setCategory('House');
+      setBudget((currency === 'KHR' ? 2000 * 4000 : 2000).toString());
+      setDaysCount(30);
+      setStartDate(getTodayDateString());
+    }
+  }, [isCreateSavingFolderOpen, currency]);
 
   if (!isCreateSavingFolderOpen) return null;
 
@@ -39,10 +49,12 @@ export const CreateSavingFolderModal: React.FC = () => {
     const safeStartDate = startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : getTodayDateString();
     const computedEnd = calculateEndDate(safeStartDate, Math.max(1, Math.min(daysCount, 365)));
 
+    const budgetUSD = currency === 'KHR' ? numBudget / 4000 : numBudget;
+
     addTrip({
       name: cleanName,
       category: category,
-      budget: numBudget,
+      budget: budgetUSD,
       currency: currency,
       startDate: safeStartDate,
       endDate: computedEnd,
