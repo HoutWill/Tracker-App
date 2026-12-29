@@ -513,7 +513,9 @@ app.post('/api/folders/share', (req, res) => {
     const code = existingCode || generateInviteCode();
 
     const prev = folders[code] || { expenses: [], members: [] };
-    const mergedMembers = Array.from(new Set([...(prev.members || []), ...(folder.members || [])].filter(Boolean)));
+    const mergedMembers = req.body?.replaceMembers && Array.isArray(folder.members)
+      ? Array.from(new Set(folder.members.map(m => String(m).trim().slice(0, 30)).filter(Boolean)))
+      : Array.from(new Set([...(prev.members || []), ...(folder.members || [])].filter(Boolean)));
     const existingIds = new Set((prev.expenses || []).map(e => e.id));
     const mergedExpenses = [
       ...(prev.expenses || []),

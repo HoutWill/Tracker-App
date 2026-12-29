@@ -190,6 +190,7 @@ export const sanitizeExpenseItem = (item: any): ExpenseItem | null => {
     title,
     amount: rawAmount,
     currency,
+    amountOriginal: typeof item.amountOriginal === 'number' && isFinite(item.amountOriginal) ? item.amountOriginal : undefined,
     type,
     categoryId: typeof item.categoryId === 'string' && item.categoryId.trim() ? item.categoryId.trim().slice(0, 50) : (type === 'SAVING' ? 'cat-saving-vault' : 'cat-food'),
     categoryName: typeof item.categoryName === 'string' && item.categoryName.trim() ? item.categoryName.trim().slice(0, 50) : 'General',
@@ -199,6 +200,7 @@ export const sanitizeExpenseItem = (item: any): ExpenseItem | null => {
     paymentMethod: typeof item.paymentMethod === 'string' && item.paymentMethod.trim() ? item.paymentMethod.trim().slice(0, 30) : 'Cash',
     notes: typeof item.notes === 'string' ? item.notes.slice(0, 1000) : '',
     tripId: typeof item.tripId === 'string' && item.tripId.trim() ? item.tripId.trim().slice(0, 80) : undefined,
+    paidBy: typeof item.paidBy === 'string' && item.paidBy.trim() ? item.paidBy.trim().slice(0, 30) : undefined,
     createdAt,
   };
 };
@@ -225,6 +227,9 @@ export const sanitizeTripFolder = (trip: any): TripFolder | null => {
     endDate: endDate >= startDate ? endDate : startDate,
     status: trip.status === 'Closed' ? 'Closed' : 'Active',
     type,
+    members: Array.isArray(trip.members) ? trip.members.filter((m: any) => typeof m === 'string' && m.trim()).map((m: string) => m.trim().slice(0, 30)) : undefined,
+    settledMembers: Array.isArray(trip.settledMembers) ? trip.settledMembers.filter((m: any) => typeof m === 'string' && m.trim()).map((m: string) => m.trim().slice(0, 30)) : undefined,
+    inviteCode: typeof trip.inviteCode === 'string' && trip.inviteCode.trim() ? trip.inviteCode.trim().toUpperCase().slice(0, 16) : undefined,
     createdAt: typeof trip.createdAt === 'number' && isFinite(trip.createdAt) ? trip.createdAt : Date.now(),
   };
 };
@@ -654,56 +659,6 @@ export const StorageService = {
 
   getTrips(): TripFolder[] {
     const guestId = getGuestId();
-    const defaultDemoTrips: TripFolder[] = [
-      {
-        id: 'trip-travel-demo',
-        name: 'Travel',
-        category: 'Travel',
-        budget: 350,
-        currency: 'USD',
-        startDate: getTodayDateString(),
-        endDate: getTodayDateString(new Date(Date.now() + 2 * 86400000)),
-        createdAt: Date.now(),
-        status: 'Active',
-        type: 'EXPENSE',
-      },
-      {
-        id: 'trip-team-demo',
-        name: 'Team',
-        category: 'Team',
-        budget: 200,
-        currency: 'USD',
-        startDate: getTodayDateString(),
-        endDate: getTodayDateString(new Date(Date.now() + 1 * 86400000)),
-        createdAt: Date.now() - 1000,
-        status: 'Active',
-        type: 'EXPENSE',
-      },
-      {
-        id: 'trip-vault-demo',
-        name: 'Vault',
-        category: 'Vault',
-        budget: 500,
-        currency: 'USD',
-        startDate: getTodayDateString(),
-        endDate: getTodayDateString(new Date(Date.now() + 30 * 86400000)),
-        createdAt: Date.now() - 2000,
-        status: 'Active',
-        type: 'SAVING',
-      },
-      {
-        id: 'trip-emergency-demo',
-        name: 'Emergency',
-        category: 'Emergency',
-        budget: 1000,
-        currency: 'USD',
-        startDate: getTodayDateString(),
-        endDate: getTodayDateString(new Date(Date.now() + 60 * 86400000)),
-        createdAt: Date.now() - 3000,
-        status: 'Active',
-        type: 'SAVING',
-      },
-    ];
     try {
       const userKey = `trip_folders_${guestId}`;
       const local = localStorage.getItem(userKey);
@@ -713,21 +668,9 @@ export const StorageService = {
           return parsed.map(sanitizeTripFolder).filter((t): t is TripFolder => t !== null);
         }
       }
-      if (isUserAccount()) {
-        return [];
-      }
-      const fallback = localStorage.getItem('pitrack_trips_data');
-      if (fallback) {
-        const parsed = JSON.parse(fallback);
-        if (Array.isArray(parsed)) {
-          return parsed.map(sanitizeTripFolder).filter((t): t is TripFolder => t !== null);
-        }
-      }
-      localStorage.setItem('pitrack_trips_data', JSON.stringify(defaultDemoTrips));
-      localStorage.setItem(userKey, JSON.stringify(defaultDemoTrips));
-      return defaultDemoTrips;
+      return [];
     } catch (e) {
-      return defaultDemoTrips;
+      return [];
     }
   },
 
@@ -736,9 +679,6 @@ export const StorageService = {
     const sanitized = Array.isArray(trips) ? trips.map(sanitizeTripFolder).filter((t): t is TripFolder => t !== null) : [];
     try {
       localStorage.setItem(`trip_folders_${guestId}`, JSON.stringify(sanitized));
-      if (!isUserAccount()) {
-        localStorage.setItem('pitrack_trips_data', JSON.stringify(sanitized));
-      }
     } catch (e) {}
     this.syncAccountToCloud();
   },

@@ -57,6 +57,7 @@ export interface TripFolder {
   type?: TransactionType;
   color?: string;
   members?: string[];
+  settledMembers?: string[];
   inviteCode?: string;
 }
 

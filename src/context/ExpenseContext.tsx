@@ -174,6 +174,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     StorageService.checkAndRunMonthlyRollover();
     const list = await StorageService.getExpenses();
     setExpenses(list);
+    setTrips(StorageService.getTrips());
     setCycleHistory(StorageService.getCycleHistory());
   };
 
