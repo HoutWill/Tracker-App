@@ -1,47 +1,63 @@
 import React from 'react';
-import { Wallet, PiggyBank } from 'lucide-react';
+import { Wallet, PiggyBank, Layers } from 'lucide-react';
 import { CurrencyCode } from '../types';
 import { formatCurrency } from '../services/storageService';
 import { useTheme } from '../context/ThemeContext';
 import { triggerHaptic } from '../services/soundService';
 
+export type WalletModeTab = 'EXPENSES' | 'SAVINGS' | 'GROUPS';
+
 interface WalletBentoSwitchProps {
-  activeTab: 'EXPENSES' | 'SAVINGS';
-  onSwitchTab?: (tab: 'EXPENSES' | 'SAVINGS') => void;
-  expensesTotalUSD: number;
-  savingsTotalUSD: number;
-  currency: CurrencyCode;
-  hideBalances: boolean;
+  activeTab: WalletModeTab;
+  onSwitchTab?: (tab: WalletModeTab) => void;
+  expensesTotalUSD?: number;
+  savingsTotalUSD?: number;
+  groupsCount?: number;
+  currency?: CurrencyCode;
+  hideBalances?: boolean;
 }
 
 /**
- * High-contrast iOS 18 segmented switcher for Expenses and Savings,
- * displaying crisp labels and compact monthly totals in both light and dark modes.
+ * High-contrast iOS 18 3-segment switcher for Expenses, Savings, and Groups.
  */
 export const WalletBentoSwitch: React.FC<WalletBentoSwitchProps> = ({
   activeTab,
   onSwitchTab,
-  expensesTotalUSD,
-  savingsTotalUSD,
-  currency,
-  hideBalances,
+  expensesTotalUSD = 0,
+  savingsTotalUSD = 0,
+  groupsCount,
+  currency = 'USD',
+  hideBalances = false,
 }) => {
   const { isDark } = useTheme();
 
-  const tabs = [
+  const tabs: Array<{
+    id: WalletModeTab;
+    label: string;
+    badge?: string;
+    color: string;
+    icon: typeof Wallet;
+  }> = [
     {
-      id: 'EXPENSES' as const,
+      id: 'EXPENSES',
       label: 'Expenses',
-      amountUSD: expensesTotalUSD,
+      badge: hideBalances ? '••' : expensesTotalUSD > 0 ? formatCurrency(expensesTotalUSD, currency) : undefined,
       color: '#4A99E9',
       icon: Wallet,
     },
     {
-      id: 'SAVINGS' as const,
+      id: 'SAVINGS',
       label: 'Savings',
-      amountUSD: savingsTotalUSD,
+      badge: hideBalances ? '••' : savingsTotalUSD > 0 ? formatCurrency(savingsTotalUSD, currency) : undefined,
       color: '#30D158',
       icon: PiggyBank,
+    },
+    {
+      id: 'GROUPS',
+      label: 'Groups',
+      badge: groupsCount !== undefined && groupsCount > 0 ? String(groupsCount) : undefined,
+      color: '#F3A85B',
+      icon: Layers,
     },
   ];
 
@@ -49,8 +65,8 @@ export const WalletBentoSwitch: React.FC<WalletBentoSwitchProps> = ({
     <div
       style={{
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: '6px',
+        gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+        gap: '5px',
         padding: '4px',
         borderRadius: '16px',
         backgroundColor: isDark ? '#141416' : '#E5E5EA',
@@ -73,7 +89,8 @@ export const WalletBentoSwitch: React.FC<WalletBentoSwitchProps> = ({
               }
             }}
             style={{
-              padding: '10px 12px',
+              height: '40px',
+              padding: '0 8px',
               borderRadius: '12px',
               border: 'none',
               backgroundColor: isActive ? tab.color : 'transparent',
@@ -81,35 +98,24 @@ export const WalletBentoSwitch: React.FC<WalletBentoSwitchProps> = ({
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '6px',
+              justifyContent: 'center',
+              gap: '5px',
               transition: 'all 0.16s cubic-bezier(0.16, 1, 0.3, 1)',
+              minWidth: 0,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-              <IconComp size={15} strokeWidth={2.4} color={isActive ? '#FFFFFF' : tab.color} />
-              <span style={{ fontSize: '13px', fontWeight: isActive ? 800 : 700, letterSpacing: '-0.01em' }}>
-                {tab.label}
-              </span>
-            </div>
-
+            <IconComp size={14} strokeWidth={2.4} color={isActive ? '#FFFFFF' : tab.color} style={{ flexShrink: 0 }} />
             <span
-              className="tabular-nums"
               style={{
-                fontSize: '11px',
-                fontWeight: 700,
-                padding: '2px 7px',
-                borderRadius: '8px',
-                backgroundColor: isActive
-                  ? 'rgba(255, 255, 255, 0.22)'
-                  : isDark
-                  ? 'rgba(255, 255, 255, 0.08)'
-                  : 'rgba(0, 0, 0, 0.06)',
-                color: isActive ? '#FFFFFF' : 'var(--text-secondary)',
+                fontSize: '12px',
+                fontWeight: isActive ? 800 : 700,
+                letterSpacing: '-0.01em',
                 whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
               }}
             >
-              {hideBalances ? '••••' : formatCurrency(tab.amountUSD, currency)}
+              {tab.label}
             </span>
           </button>
         );

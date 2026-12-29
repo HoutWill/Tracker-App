@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
 import { useTheme, hexToRgba } from '../context/ThemeContext';
-import { TripFolderBar } from '../components/TripFolderBar';
 import { ArtPresetGrid } from '../components/ArtPresetGrid';
 import { WalletBentoSwitch } from '../components/WalletBentoSwitch';
 import { WalletCustomizeControl, useWalletWidgets } from '../components/WalletCustomizeModal';
@@ -21,7 +20,7 @@ const SAVING_PRESET_ICONS = [
 ];
 
 interface SavingsScreenProps {
-  onSwitchTab?: (tab: 'EXPENSES' | 'SAVINGS') => void;
+  onSwitchTab?: (tab: 'EXPENSES' | 'SAVINGS' | 'GROUPS') => void;
 }
 
 export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => {
@@ -110,7 +109,7 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
   const savingCategories = categories.filter(c => c.type === 'SAVING' || c.id.startsWith('cat-saving'));
 
   useEffect(() => {
-    const list = StorageService.getPresetsList('SAVING', []);
+    const list = StorageService.getPresetsList('SAVING', SAVING_QUICK_PRESETS);
     setPresetsList(list);
     if (savingCategories.length > 0) {
       setNewPresetCategory(savingCategories[0].id);
@@ -799,9 +798,6 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
         </div>
       )}
 
-      {/* Saving Folder Vault & Target Organizer Bar */}
-      {widgets.folders && <TripFolderBar type="SAVING" selectedMonth={selectedMonth} />}
-
       {/* User-Customizable Shortcuts */}
       {widgets.shortcuts && (
       <ArtPresetGrid
@@ -1321,32 +1317,6 @@ export const SavingsScreen: React.FC<SavingsScreenProps> = ({ onSwitchTab }) => 
           </div>
         </div>
       )}
-
-      {/* Primary Add Saving Action */}
-      <button
-        type="button"
-        onClick={() => setIsAddSavingOpen(true)}
-        style={{
-          width: '100%',
-          height: '48px',
-          borderRadius: '16px',
-          border: 'none',
-          backgroundColor: '#30D158',
-          color: '#FFFFFF',
-          fontSize: '15px',
-          fontWeight: 700,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '8px',
-          cursor: 'pointer',
-          marginTop: '4px',
-          marginBottom: widgets.records ? '16px' : '0px',
-        }}
-      >
-        <Plus size={18} strokeWidth={2.5} />
-        <span>Save</span>
-      </button>
 
       {/* Optional User-Toggled Records Section */}
       {widgets.records && (

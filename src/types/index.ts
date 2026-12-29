@@ -55,6 +55,7 @@ export interface TripFolder {
   createdAt: number;
   status: 'Active' | 'Closed';
   type?: TransactionType;
+  color?: string;
   members?: string[];
   inviteCode?: string;
 }

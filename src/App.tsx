@@ -13,19 +13,17 @@ import { SavingsScreen } from './screens/SavingsScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { PlannerScreen } from './screens/PlannerScreen';
+import { GroupsScreen } from './screens/GroupsScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { AtmosphericBackground } from './components/AtmosphericBackground';
 import { CreditCard, PiggyBank, BarChart3, Calendar, Settings, CheckSquare, Wallet, Plus } from 'lucide-react';
 import { QuickLogSheet } from './components/QuickLogSheet';
 
 import { requestPersistentStorage } from './services/storageService';
-import { CreateTripModal } from './components/CreateTripModal';
-import { CreateExpenseFolderModal } from './components/CreateExpenseFolderModal';
-import { CreateSavingFolderModal } from './components/CreateSavingFolderModal';
-import { EditTripModal } from './components/EditTripModal';
+import { FolderFormModal } from './features/folders/FolderFormModal';
 import { InstallPwaBanner } from './components/InstallPwaBanner';
 
-export type TabName = 'EXPENSES' | 'SAVINGS' | 'STATS' | 'PLANNER' | 'CALENDAR' | 'SETTINGS';
+export type TabName = 'EXPENSES' | 'SAVINGS' | 'GROUPS' | 'STATS' | 'PLANNER' | 'CALENDAR' | 'SETTINGS';
 
 export const AppContent: React.FC = () => {
   const { pageColors, colorPacks, activePackId } = useTheme();
@@ -95,9 +93,17 @@ export const AppContent: React.FC = () => {
       <InstallPwaBanner />
 
       {/* Main Active Screen */}
-      <main style={{ flex: 1, paddingBottom: '90px', paddingLeft: '14px', paddingRight: '14px' }}>
+      <main
+        style={{
+          flex: 1,
+          paddingBottom: 'calc(96px + env(safe-area-inset-bottom, 0px))',
+          paddingLeft: 'max(14px, env(safe-area-inset-left, 0px))',
+          paddingRight: 'max(14px, env(safe-area-inset-right, 0px))',
+        }}
+      >
         {activeTab === 'EXPENSES' && <ExpensesScreen onSwitchTab={setActiveTab} />}
         {activeTab === 'SAVINGS' && <SavingsScreen onSwitchTab={setActiveTab} />}
+        {activeTab === 'GROUPS' && <GroupsScreen onSwitchTab={setActiveTab} />}
         {activeTab === 'STATS' && <StatsScreen />}
         {activeTab === 'PLANNER' && <PlannerScreen />}
         {activeTab === 'CALENDAR' && (
@@ -125,20 +131,17 @@ export const AppContent: React.FC = () => {
       <AddReminderModal />
       <EditExpenseModal />
       <EditSavingModal />
-      <CreateTripModal />
-      <CreateExpenseFolderModal />
-      <CreateSavingFolderModal />
-      <EditTripModal />
+      <FolderFormModal />
 
       {/* Native iOS 18 Split Floating Dock (4-Tab Matte Pill + Detached Quick-Log Squircle) */}
       <nav
         style={{
           position: 'fixed',
-          bottom: '16px',
+          bottom: 'calc(14px + env(safe-area-inset-bottom, 0px))',
           left: '50%',
           transform: 'translateX(-50%)',
-          width: 'calc(100% - 32px)',
-          maxWidth: '430px',
+          width: 'calc(100% - 28px)',
+          maxWidth: '460px',
           display: 'flex',
           alignItems: 'center',
           gap: '10px',
@@ -166,7 +169,10 @@ export const AppContent: React.FC = () => {
             { id: 'CALENDAR', label: 'Calendar', icon: Calendar },
             { id: 'PLANNER', label: 'Todo', icon: CheckSquare },
           ].map(tab => {
-            const isActive = activeTab === tab.id;
+            const isActive =
+              tab.id === 'EXPENSES'
+                ? activeTab === 'EXPENSES' || activeTab === 'SAVINGS' || activeTab === 'GROUPS'
+                : activeTab === tab.id;
             const Icon = tab.icon;
 
             return (

@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useExpenses } from '../context/ExpenseContext';
 import { useTheme, hexToRgba } from '../context/ThemeContext';
-import { TripFolderBar } from '../components/TripFolderBar';
 import { ArtPresetGrid } from '../components/ArtPresetGrid';
 import { WalletBentoSwitch } from '../components/WalletBentoSwitch';
 import { WalletCustomizeControl, useWalletWidgets } from '../components/WalletCustomizeModal';
@@ -23,7 +22,7 @@ const PRESET_ICONS = [
 ];
 
 interface ExpensesScreenProps {
-  onSwitchTab?: (tab: 'EXPENSES' | 'SAVINGS') => void;
+  onSwitchTab?: (tab: 'EXPENSES' | 'SAVINGS' | 'GROUPS') => void;
 }
 
 export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) => {
@@ -114,7 +113,7 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
   const expenseCategories = categories.filter(c => c.type !== 'SAVING' && c.type !== 'INCOME' && !c.id.startsWith('cat-saving'));
 
   useEffect(() => {
-    const list = StorageService.getPresetsList('EXPENSE', []);
+    const list = StorageService.getPresetsList('EXPENSE', EXPENSE_QUICK_PRESETS);
     setPresetsList(list);
     if (expenseCategories.length > 0) {
       setNewPresetCategory(expenseCategories[0].id);
@@ -849,9 +848,6 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
         </div>
       )}
 
-      {/* Trip Folder Travel & Event Organizer Bar */}
-      {widgets.folders && <TripFolderBar selectedMonth={selectedMonth} />}
-
       {/* User-Customizable Shortcuts */}
       {widgets.shortcuts && (
       <ArtPresetGrid
@@ -1373,32 +1369,6 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ onSwitchTab }) =
           </div>
         </div>
       )}
-
-      {/* Primary Add Expense Action */}
-      <button
-        type="button"
-        onClick={() => setIsAddExpenseOpen(true)}
-        style={{
-          width: '100%',
-          height: '48px',
-          borderRadius: '16px',
-          border: 'none',
-          backgroundColor: '#4A99E9',
-          color: '#FFFFFF',
-          fontSize: '15px',
-          fontWeight: 700,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: '8px',
-          cursor: 'pointer',
-          marginTop: '4px',
-          marginBottom: widgets.records ? '16px' : '0px',
-        }}
-      >
-        <Plus size={18} strokeWidth={2.5} />
-        <span>Add</span>
-      </button>
 
       {/* Optional User-Toggled Records Section */}
       {widgets.records && (

@@ -19,7 +19,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, activeTab }) => 
   const getTitle = () => {
     switch (activeTab) {
       case 'EXPENSES': return 'Wallet';
-      case 'SAVINGS': return 'Savings';
+      case 'SAVINGS': return 'Wallet';
+      case 'GROUPS': return 'Wallet';
       case 'STATS': return 'Stats';
       case 'CALENDAR': return 'Calendar';
       case 'PLANNER': return 'Todo';

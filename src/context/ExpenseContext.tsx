@@ -38,7 +38,7 @@ interface ExpenseContextType {
   isCreateTripOpen: boolean;
   isCreateExpenseFolderOpen: boolean;
   isCreateSavingFolderOpen: boolean;
-  addTrip: (trip: Omit<TripFolder, 'id' | 'createdAt'>) => void;
+  addTrip: (trip: Omit<TripFolder, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) => TripFolder | null;
   updateTrip: (id: string, updated: Partial<TripFolder>) => void;
   deleteTrip: (id: string) => void;
   setSelectedTripId: (id: string | null) => void;
@@ -46,7 +46,7 @@ interface ExpenseContextType {
   setIsCreateTripOpen: (open: boolean) => void;
   setIsCreateExpenseFolderOpen: (open: boolean) => void;
   setIsCreateSavingFolderOpen: (open: boolean) => void;
-  addExpense: (expense: Omit<ExpenseItem, 'id' | 'createdAt'>) => void;
+  addExpense: (expense: Omit<ExpenseItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) => void;
   updateExpense: (id: string, updated: Partial<ExpenseItem>) => void;
   deleteExpense: (id: string) => void;
   setCurrency: (c: CurrencyCode) => void;
@@ -181,25 +181,26 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     reloadExpenses();
   }, []);
 
-  const addTrip = (item: Omit<TripFolder, 'id' | 'createdAt'>) => {
+  const addTrip = (item: Omit<TripFolder, 'id' | 'createdAt'> & { id?: string; createdAt?: number }): TripFolder | null => {
     const rawBudget = typeof item.budget === 'number' ? item.budget : parseFloat(String(item.budget));
     const cleanName = (item.name || '').trim();
     if (!cleanName || isNaN(rawBudget) || !isFinite(rawBudget) || rawBudget <= 0) {
       console.warn('Invalid trip folder data');
-      return;
+      return null;
     }
 
     const newTrip: TripFolder = {
       ...item,
       name: cleanName.slice(0, 50),
       budget: rawBudget,
-      id: 'trip-' + Date.now(),
-      createdAt: Date.now(),
+      id: item.id || 'trip-' + Date.now(),
+      createdAt: item.createdAt || Date.now(),
     };
-    const updated = [newTrip, ...trips];
+    const updated = [newTrip, ...trips.filter(t => t.id !== newTrip.id)];
     setTrips(updated);
     StorageService.saveTrips(updated);
     setSelectedTripId(newTrip.id);
+    return newTrip;
   };
 
   const updateTrip = (id: string, updated: Partial<TripFolder>) => {
@@ -260,7 +261,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setActiveTypeTab('EXPENSE');
   };
 
-  const addExpense = async (item: Omit<ExpenseItem, 'id' | 'createdAt'>) => {
+  const addExpense = async (item: Omit<ExpenseItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }) => {
     const rawAmount = typeof item.amount === 'number' ? item.amount : parseFloat(String(item.amount));
     if (isNaN(rawAmount) || !isFinite(rawAmount) || rawAmount <= 0) {
       console.warn('Invalid amount rejected in addExpense:', item.amount);
@@ -272,17 +273,12 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return;
     }
 
-    let assignedTripId = item.tripId;
-    if (!assignedTripId && selectedTripId) {
+    // Strict tripId assignment (no fuzzy title/category hijacking)
+    let assignedTripId: string | undefined = item.tripId;
+    if (assignedTripId === 'GENERAL' || assignedTripId === '') {
+      assignedTripId = undefined;
+    } else if (!assignedTripId && selectedTripId && selectedTripId !== 'GENERAL' && !item.id) {
       assignedTripId = selectedTripId;
-    } else if (!assignedTripId) {
-      const match = trips.find(t =>
-        t.name.toLowerCase() === item.title.toLowerCase() ||
-        t.category.toLowerCase() === item.title.toLowerCase() ||
-        t.name.toLowerCase() === item.categoryName.toLowerCase() ||
-        t.category.toLowerCase() === item.categoryName.toLowerCase()
-      );
-      if (match) assignedTripId = match.id;
     }
 
     const newItem: ExpenseItem = {
@@ -290,8 +286,8 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
       title: cleanTitle.slice(0, 150),
       amount: rawAmount,
       tripId: assignedTripId,
-      id: 'exp-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
-      createdAt: Date.now(),
+      id: item.id || 'exp-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+      createdAt: item.createdAt || Date.now(),
     };
     // 1. Instant Optimistic State Update for 0ms UI lag
     setExpenses(prev => [newItem, ...prev.filter(e => e.id !== newItem.id)]);
@@ -323,7 +319,7 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setExpenses(prev => prev.map(e => {
       if (e.id === cleanId) {
         const next = { ...e, ...updated };
-        if (updated.tripId === undefined || updated.tripId === null || updated.tripId === 'GENERAL') {
+        if ('tripId' in updated && (updated.tripId === undefined || updated.tripId === null || updated.tripId === '' || updated.tripId === 'GENERAL')) {
           delete next.tripId;
         }
         return next;
@@ -398,30 +394,10 @@ export const ExpenseProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }
 
   if (selectedTripId === 'GENERAL') {
-    filtered = filtered.filter(e => {
-      return !trips.some(t => {
-        if (e.tripId === t.id) return true;
-        const tripCat = t.category.toLowerCase();
-        const tripName = t.name.toLowerCase();
-        if (e.categoryName && (e.categoryName.toLowerCase() === tripName || e.categoryName.toLowerCase() === tripCat)) return true;
-        if (e.categoryId && (e.categoryId.toLowerCase().includes(tripCat) || e.categoryId.toLowerCase().includes(tripName))) return true;
-        if (e.title && (e.title.toLowerCase().includes(tripName) || e.title.toLowerCase().includes(tripCat))) return true;
-        return false;
-      });
-    });
+    const tripIds = new Set(trips.map(t => t.id));
+    filtered = filtered.filter(e => !e.tripId || !tripIds.has(e.tripId));
   } else if (selectedTripId) {
-    const activeTrip = trips.find(t => t.id === selectedTripId);
-    if (activeTrip) {
-      const tripCat = activeTrip.category.toLowerCase();
-      const tripName = activeTrip.name.toLowerCase();
-      filtered = filtered.filter(e => {
-        if (e.tripId === selectedTripId) return true;
-        if (e.categoryName && (e.categoryName.toLowerCase() === tripName || e.categoryName.toLowerCase() === tripCat)) return true;
-        if (e.categoryId && (e.categoryId.toLowerCase().includes(tripCat) || e.categoryId.toLowerCase().includes(tripName))) return true;
-        if (e.title && (e.title.toLowerCase().includes(tripName) || e.title.toLowerCase().includes(tripCat))) return true;
-        return false;
-      });
-    }
+    filtered = filtered.filter(e => e.tripId === selectedTripId);
   }
 
   if (paymentFilter !== 'ALL') {

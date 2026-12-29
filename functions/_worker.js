@@ -6,7 +6,7 @@
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-guest-id, x-pkid',
   'Content-Type': 'application/json',
 };
@@ -260,6 +260,142 @@ export default {
       }
 
       return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: CORS_HEADERS });
+    }
+
+    // 4b. Shared Folders API Parity: /api/folders/*
+    if (pathname === '/api/folders/share' && request.method === 'POST') {
+      try {
+        const body = await request.json();
+        const folder = body?.folder;
+        const incomingExpenses = Array.isArray(body?.expenses) ? body.expenses : [];
+        if (!folder || !folder.name) {
+          return new Response(JSON.stringify({ error: 'Folder required' }), { status: 400, headers: CORS_HEADERS });
+        }
+
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const makeCode = () => Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+        const requestedCode = typeof folder.inviteCode === 'string'
+          ? folder.inviteCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+          : '';
+        const existingRaw = requestedCode && env?.TRACKER_DB ? await env.TRACKER_DB.get(`folder:${requestedCode}`) : null;
+        const code = existingRaw ? requestedCode : makeCode();
+        const prev = existingRaw ? JSON.parse(existingRaw) : { expenses: [], members: [] };
+
+        const mergedMembers = Array.from(new Set([...(prev.members || []), ...(folder.members || [])].filter(Boolean)));
+        const existingIds = new Set((prev.expenses || []).map((e) => e.id));
+        const mergedExpenses = [
+          ...(prev.expenses || []),
+          ...incomingExpenses.filter((e) => e && !existingIds.has(e.id)),
+        ].slice(0, 1000);
+
+        const record = {
+          code,
+          id: folder.id,
+          name: String(folder.name).slice(0, 60),
+          category: folder.category || 'Travel',
+          type: folder.type === 'SAVING' ? 'SAVING' : 'EXPENSE',
+          color: typeof folder.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(folder.color) ? folder.color : '#4A99E9',
+          budget: Number(folder.budget) || 0,
+          currency: folder.currency === 'KHR' ? 'KHR' : 'USD',
+          startDate: folder.startDate || '',
+          endDate: folder.endDate || '',
+          members: mergedMembers,
+          expenses: mergedExpenses,
+          updatedAt: Date.now(),
+        };
+
+        if (env?.TRACKER_DB) {
+          await env.TRACKER_DB.put(`folder:${code}`, JSON.stringify(record));
+        }
+
+        return new Response(JSON.stringify(record), { status: 200, headers: CORS_HEADERS });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: 'Failed to share folder' }), { status: 500, headers: CORS_HEADERS });
+      }
+    }
+
+    const folderExpenseDeleteMatch = pathname.match(/^\/api\/folders\/([A-Za-z0-9]+)\/expenses\/([^/]+)$/);
+    if (folderExpenseDeleteMatch && request.method === 'DELETE') {
+      const code = folderExpenseDeleteMatch[1].toUpperCase();
+      const expId = decodeURIComponent(folderExpenseDeleteMatch[2]);
+      if (!env?.TRACKER_DB) {
+        return new Response(JSON.stringify({ error: 'Folder not found' }), { status: 404, headers: CORS_HEADERS });
+      }
+      const raw = await env.TRACKER_DB.get(`folder:${code}`);
+      if (!raw) {
+        return new Response(JSON.stringify({ error: 'Folder not found' }), { status: 404, headers: CORS_HEADERS });
+      }
+      const record = JSON.parse(raw);
+      record.expenses = (record.expenses || []).filter((e) => e.id !== expId);
+      record.updatedAt = Date.now();
+      await env.TRACKER_DB.put(`folder:${code}`, JSON.stringify(record));
+      return new Response(JSON.stringify(record), { status: 200, headers: CORS_HEADERS });
+    }
+
+    const folderSubMatch = pathname.match(/^\/api\/folders\/([A-Za-z0-9]+)\/(join|expenses)$/);
+    if (folderSubMatch && request.method === 'POST') {
+      const code = folderSubMatch[1].toUpperCase();
+      const action = folderSubMatch[2];
+      if (!env?.TRACKER_DB) {
+        return new Response(JSON.stringify({ error: 'Folder not found' }), { status: 404, headers: CORS_HEADERS });
+      }
+      const raw = await env.TRACKER_DB.get(`folder:${code}`);
+      if (!raw) {
+        return new Response(JSON.stringify({ error: 'Folder not found' }), { status: 404, headers: CORS_HEADERS });
+      }
+      const record = JSON.parse(raw);
+      const body = await request.json();
+
+      if (action === 'join') {
+        const memberName = String(body?.name || '').trim().slice(0, 30);
+        if (!memberName) {
+          return new Response(JSON.stringify({ error: 'Name required' }), { status: 400, headers: CORS_HEADERS });
+        }
+        record.members = Array.isArray(record.members) ? record.members : [];
+        if (!record.members.includes(memberName)) record.members.push(memberName);
+        record.updatedAt = Date.now();
+        await env.TRACKER_DB.put(`folder:${code}`, JSON.stringify(record));
+        return new Response(JSON.stringify(record), { status: 200, headers: CORS_HEADERS });
+      }
+
+      const parsedAmount = typeof body?.amount === 'number' ? body.amount : parseFloat(body?.amount);
+      const cleanTitle = String(body?.title || '').trim().slice(0, 100);
+      if (!cleanTitle || isNaN(parsedAmount) || !isFinite(parsedAmount) || parsedAmount <= 0) {
+        return new Response(JSON.stringify({ error: 'Valid item required' }), { status: 400, headers: CORS_HEADERS });
+      }
+      const cleanPaidBy = String(body?.paidBy || 'Guest').trim().slice(0, 30);
+      const cleanDate = typeof body?.date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(body.date)
+        ? body.date.slice(0, 10)
+        : new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Phnom_Penh' }).format(new Date());
+
+      const newExp = {
+        id: 'sh-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        title: cleanTitle,
+        amount: parsedAmount,
+        currency: body?.currency === 'KHR' ? 'KHR' : 'USD',
+        paidBy: cleanPaidBy,
+        date: cleanDate,
+        createdAt: Date.now(),
+      };
+      record.members = Array.isArray(record.members) ? record.members : [];
+      if (!record.members.includes(cleanPaidBy)) record.members.push(cleanPaidBy);
+      record.expenses = [newExp, ...(record.expenses || [])].slice(0, 1000);
+      record.updatedAt = Date.now();
+      await env.TRACKER_DB.put(`folder:${code}`, JSON.stringify(record));
+      return new Response(JSON.stringify(record), { status: 201, headers: CORS_HEADERS });
+    }
+
+    const folderGetMatch = pathname.match(/^\/api\/folders\/([A-Za-z0-9]+)$/);
+    if (folderGetMatch && request.method === 'GET') {
+      const code = folderGetMatch[1].toUpperCase();
+      if (!env?.TRACKER_DB) {
+        return new Response(JSON.stringify({ error: 'Folder not found' }), { status: 404, headers: CORS_HEADERS });
+      }
+      const raw = await env.TRACKER_DB.get(`folder:${code}`);
+      if (!raw) {
+        return new Response(JSON.stringify({ error: 'Folder not found' }), { status: 404, headers: CORS_HEADERS });
+      }
+      return new Response(raw, { status: 200, headers: CORS_HEADERS });
     }
 
     // 5. Fallback: Static Asset Delivery with SPA Routing Fallback

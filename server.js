@@ -525,6 +525,8 @@ app.post('/api/folders/share', (req, res) => {
       id: folder.id,
       name: String(folder.name).slice(0, 60),
       category: folder.category || 'Travel',
+      type: folder.type === 'SAVING' ? 'SAVING' : 'EXPENSE',
+      color: typeof folder.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(folder.color) ? folder.color : '#4A99E9',
       budget: Number(folder.budget) || 0,
       currency: folder.currency === 'KHR' ? 'KHR' : 'USD',
       startDate: folder.startDate || '',
